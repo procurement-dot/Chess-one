@@ -1,35 +1,51 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 import { authStore } from '../store/authStore';
+import { roleStore } from '../features/roles/roleStore';
+import { toBackendRole } from '../utils/role.utils';
 
 /**
  * Resolve the backend API base URL based on platform and environment
  */
 export function getApiBaseUrl(): string {
-  // If running in browser on localhost, always target local backend on port 4000
-  if (
-    typeof window !== 'undefined' &&
-    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ) {
-    const envUrl = process.env.EXPO_PUBLIC_API_URL;
-    if (envUrl && (envUrl.includes('localhost') || envUrl.includes('127.0.0.1'))) {
-      return envUrl;
+  const envUrl = process.env.EXPO_PUBLIC_API_URL;
+
+  // On web, detect whether running on a deployed domain (e.g. Netlify) vs local machine
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const hostname = window.location.hostname;
+    const isLocal =
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname.startsWith('192.168.') ||
+      hostname.startsWith('10.');
+
+    if (!isLocal) {
+      // Production web deployment (e.g. chess-one.netlify.app)
+      if (envUrl && envUrl.trim() && !envUrl.includes('localhost')) {
+        return envUrl.trim();
+      }
+      return 'https://chess-one.onrender.com';
     }
-    return 'http://localhost:4000';
   }
 
-  const envUrl = process.env.EXPO_PUBLIC_API_URL;
-  if (envUrl) {
+  // Local development / Native app
+  if (envUrl && envUrl.trim()) {
     if (Platform.OS === 'android' && envUrl.includes('localhost')) {
       return envUrl.replace('localhost', '10.0.2.2');
     }
-    return envUrl;
+    return envUrl.trim();
   }
 
-  // Fallback defaults for local development
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const hostname = window.location.hostname;
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    return `${protocol}//${hostname}:4000`;
+  }
+
   if (Platform.OS === 'android') {
     return 'http://10.0.2.2:4000';
   }
+
   return 'http://localhost:4000';
 }
 
@@ -69,6 +85,13 @@ apiClient.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
+    try {
+      const activeRole = roleStore.getRole();
+      if (activeRole) {
+        config.headers['x-user-role'] = toBackendRole(activeRole);
+      }
+    } catch {}
 
     return config;
   },
@@ -119,9 +142,23 @@ apiClient.interceptors.response.use(
     augmentedError.errorCode = errorData?.code;
 
     if (error.response?.status === 401) {
-      // Log warning but DO NOT automatically log user out.
-      // User stays logged in and is ONLY logged out when clicking the sign out button.
       console.warn('[apiClient] 401 Unauthorized response for:', error.config?.url);
+      const isTokenExpired =
+        errorData?.code === 'TOKEN_EXPIRED' ||
+        errorMessage?.includes('Token has expired');
+
+      if (isTokenExpired && authStore.getState().isAuthenticated) {
+        console.warn('[apiClient] Stored token has expired. Resetting session.');
+        authStore.clearAuth();
+        if (typeof window !== 'undefined') {
+          if (window.sessionStorage) {
+            window.sessionStorage.setItem('auth_notice', 'Session expired, please sign in again');
+          }
+          if (window.location && !window.location.pathname.includes('/login')) {
+            window.location.href = '/login';
+          }
+        }
+      }
     }
 
     return Promise.reject(error);

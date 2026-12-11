@@ -47,7 +47,7 @@ function setStoredString(key: string, val: string | null) {
   } catch {}
 }
 
-export function extractUserFromToken(token: string | null): { id: string; email?: string } | null {
+export function extractUserFromToken(token: string | null): { id: string; email?: string; name?: string } | null {
   if (!token) return null;
   try {
     const parts = token.split('.');
@@ -61,6 +61,7 @@ export function extractUserFromToken(token: string | null): { id: string; email?
         return {
           id: String(id),
           email: payload.email,
+          name: payload.name,
         };
       }
     }
@@ -77,13 +78,24 @@ function getStoredUser(): GoogleUser | null {
     if (user) {
       if (tokenUser?.id) user.id = tokenUser.id;
       if (!user.email && tokenUser?.email) user.email = tokenUser.email;
+      if (!user.name || user.name?.startsWith('Player #') || user.name?.startsWith('Player ') || user.name === 'Chess Player') {
+        if (tokenUser?.name && !tokenUser.name.startsWith('Player')) {
+          user.name = tokenUser.name;
+        } else if (user.email && user.email.includes('@') && !user.email.includes('local')) {
+          const prefix = user.email.split('@')[0].replace(/[._-]/g, ' ');
+          user.name = prefix.split(' ').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        } else if (tokenUser?.email && tokenUser.email.includes('@') && !tokenUser.email.includes('local')) {
+          const prefix = tokenUser.email.split('@')[0].replace(/[._-]/g, ' ');
+          user.name = prefix.split(' ').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        }
+      }
       return user;
     }
     if (tokenUser) {
       return {
         id: tokenUser.id,
         email: tokenUser.email || '',
-        name: tokenUser.email?.split('@')[0] || `Player ${tokenUser.id}`,
+        name: tokenUser.name || tokenUser.email?.split('@')[0] || `Player ${tokenUser.id}`,
       };
     }
     return user;
@@ -142,7 +154,13 @@ class AuthStore {
     idToken: string | null;
     chessOneToken?: string | null;
   }) {
-    const token = chessOneToken || idToken || this.state.chessOneToken;
+    // Only valid backend JWT should populate chessOneToken. Never use Google ID token.
+    const token =
+      chessOneToken ||
+      (this.state.chessOneToken && this.state.chessOneToken !== idToken
+        ? this.state.chessOneToken
+        : null);
+
     let finalUser = user || this.state.user;
     const tokenUser = extractUserFromToken(token);
     if (tokenUser && finalUser) {
@@ -153,9 +171,23 @@ class AuthStore {
       };
     }
 
-    if (token) setStoredString(STORAGE_TOKEN_KEY, token);
-    if (finalUser) setStoredString(STORAGE_USER_KEY, JSON.stringify(finalUser));
-    if (idToken) setStoredString(STORAGE_GOOGLE_KEY, idToken);
+    if (token) {
+      setStoredString(STORAGE_TOKEN_KEY, token);
+      AsyncStorage.setItem(STORAGE_TOKEN_KEY, token).catch(() => {});
+    } else {
+      setStoredString(STORAGE_TOKEN_KEY, null);
+      AsyncStorage.removeItem(STORAGE_TOKEN_KEY).catch(() => {});
+    }
+
+    if (finalUser) {
+      setStoredString(STORAGE_USER_KEY, JSON.stringify(finalUser));
+      AsyncStorage.setItem(STORAGE_USER_KEY, JSON.stringify(finalUser)).catch(() => {});
+      AsyncStorage.setItem('@chessone_user', JSON.stringify(finalUser)).catch(() => {});
+    }
+    if (idToken) {
+      setStoredString(STORAGE_GOOGLE_KEY, idToken);
+      AsyncStorage.setItem(STORAGE_GOOGLE_KEY, idToken).catch(() => {});
+    }
 
     this.state = {
       isAuthenticated: Boolean(token),
@@ -189,16 +221,30 @@ class AuthStore {
     const tokenUser = extractUserFromToken(chessOneToken);
     let updatedUser = this.state.user;
     if (tokenUser && updatedUser) {
+      const bestName =
+        updatedUser.name && !updatedUser.name.startsWith('Player')
+          ? updatedUser.name
+          : tokenUser.name && !tokenUser.name.startsWith('Player')
+          ? tokenUser.name
+          : updatedUser.name;
+
       updatedUser = {
         ...updatedUser,
         id: tokenUser.id,
+        name: bestName,
         email: updatedUser.email || tokenUser.email,
       };
     } else if (tokenUser && !updatedUser) {
+      let resolvedName = tokenUser.name && !tokenUser.name.startsWith('Player') ? tokenUser.name : null;
+      if (!resolvedName && tokenUser.email && tokenUser.email.includes('@') && !tokenUser.email.includes('local')) {
+        const prefix = tokenUser.email.split('@')[0].replace(/[._-]/g, ' ');
+        resolvedName = prefix.split(' ').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+      }
+
       updatedUser = {
         id: tokenUser.id,
         email: tokenUser.email || '',
-        name: tokenUser.email?.split('@')[0] || `Player ${tokenUser.id}`,
+        name: resolvedName || `Player ${tokenUser.id}`,
       };
     }
     if (updatedUser) {
@@ -227,6 +273,10 @@ class AuthStore {
       error: null,
     };
     this.notify();
+  }
+
+  logout() {
+    this.clearAuth();
   }
 }
 
