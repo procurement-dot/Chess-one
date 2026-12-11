@@ -228,7 +228,7 @@ export function useGameReview(
       }
     });
 
-    // Fallback polling every 2s ONLY when PENDING/RUNNING and socket is disconnected or quiet for >= 6s
+    // Fallback polling every 1.5s ONLY when PENDING/RUNNING and socket is disconnected or quiet for >= 3.5s
     const pollInterval =
       status === 'PENDING' || status === 'RUNNING'
         ? setInterval(() => {
@@ -236,10 +236,10 @@ export function useGameReview(
             const sock = gameSocket.getSocket();
             const socketConnected = Boolean(sock && sock.connected);
             const msSinceEvent = Date.now() - lastSocketEventAtRef.current;
-            if (!socketConnected || msSinceEvent >= 6000) {
+            if (!socketConnected || msSinceEvent >= 3500) {
               refresh();
             }
-          }, 2000)
+          }, 1500)
         : null;
 
     return () => {

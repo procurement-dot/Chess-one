@@ -21,6 +21,7 @@ class AnalysisEngineService {
     this.isProcessing = false;
     this.activeSearch = null;
     this.readyCallback = null;
+    this.currentMultiPv = null;
   }
 
   /**
@@ -51,9 +52,10 @@ class AnalysisEngineService {
 
         const onInitLine = (line) => {
           if (line === "uciok") {
-            // Full strength configuration for analysis
+            // Full strength configuration for analysis + moderate transposition table
             this._send("setoption name UCI_LimitStrength value false");
             this._send("setoption name Skill Level value 20");
+            this._send("setoption name Hash value 32");
             this._send("isready");
           } else if (line === "readyok") {
             this.isReady = true;
@@ -249,6 +251,7 @@ class AnalysisEngineService {
       this.rl = null;
     }
     this.isReady = false;
+    this.currentMultiPv = null;
   }
 
   /**
@@ -294,14 +297,20 @@ class AnalysisEngineService {
         }, 1000);
       }, timeoutMs);
 
-      // Set multiPv and trigger search once readyok confirms
-      this.readyCallback = () => {
+      if (this.currentMultiPv === multiPv) {
         this._send(`position fen ${fen}`);
         this._send(`go depth ${depth}`);
-      };
+      } else {
+        // Set multiPv and trigger search once readyok confirms
+        this.currentMultiPv = multiPv;
+        this.readyCallback = () => {
+          this._send(`position fen ${fen}`);
+          this._send(`go depth ${depth}`);
+        };
 
-      this._send(`setoption name MultiPV value ${multiPv}`);
-      this._send("isready");
+        this._send(`setoption name MultiPV value ${multiPv}`);
+        this._send("isready");
+      }
     });
   }
 
