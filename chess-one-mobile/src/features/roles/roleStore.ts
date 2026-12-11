@@ -30,6 +30,7 @@ function getInitialRole(): UserRole {
 
 class RoleStore {
   private role: UserRole = getInitialRole();
+  private serverRole: BackendRole | null = null;
   private listeners: Set<() => void> = new Set();
   private isLoaded: boolean = false;
 
@@ -43,11 +44,36 @@ class RoleStore {
       return;
     }
     try {
+      // If server role was already synced, server role wins
+      if (this.serverRole) {
+        this.role = toAppRole(this.serverRole);
+        return;
+      }
+
+      // Check if user is present in stored user record; server role wins
+      let storedRole: BackendRole | null = null;
+      try {
+        const savedUser =
+          (await AsyncStorage.getItem('chess_one_user')) ||
+          (await AsyncStorage.getItem('@chessone_user'));
+        if (savedUser) {
+          const parsed = JSON.parse(savedUser);
+          if (parsed?.role) {
+            storedRole = parsed.role;
+          }
+        }
+      } catch {}
+
+      if (storedRole) {
+        this.serverRole = storedRole;
+        this.role = toAppRole(storedRole);
+        return;
+      }
+
       const savedRole = await AsyncStorage.getItem(ROLE_STORAGE_KEY);
       if (savedRole && ALLOWED_ROLES.includes(savedRole as UserRole)) {
         this.role = savedRole as UserRole;
       } else {
-        // If nothing was saved in AsyncStorage, keep current (which might have come from localStorage/chess_one_user)
         if (!this.role) {
           this.role = 'Student';
         }
@@ -64,6 +90,10 @@ class RoleStore {
   }
 
   getRole(): UserRole {
+    // When a user server role is present, the server role wins
+    if (this.serverRole) {
+      return toAppRole(this.serverRole);
+    }
     // Normalise Organiser -> Organizer for consistency
     if (this.role === 'Organiser') return 'Organizer';
     return this.role;
@@ -74,7 +104,13 @@ class RoleStore {
   }
 
   async setRole(newRole: UserRole) {
-    const normalised = (newRole === 'Organiser' ? 'Organizer' : newRole);
+    // When a user server role is present, saved role must NOT override server role
+    if (this.serverRole) {
+      this.role = toAppRole(this.serverRole);
+      return;
+    }
+
+    const normalised = newRole === 'Organiser' ? 'Organizer' : newRole;
     if (!ALLOWED_ROLES.includes(normalised)) {
       this.role = 'Student';
     } else {
@@ -96,8 +132,28 @@ class RoleStore {
   }
 
   syncFromServer(role: BackendRole) {
-    const mapped = toAppRole(role);
-    this.setRole(mapped);
+    if (!role) return;
+    this.serverRole = role;
+    this.role = toAppRole(role);
+    this.notify();
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(ROLE_STORAGE_KEY, this.role);
+      } catch {}
+    }
+    AsyncStorage.setItem(ROLE_STORAGE_KEY, this.role).catch(() => {});
+  }
+
+  clearServerRole() {
+    this.serverRole = null;
+    this.role = 'Student';
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.removeItem(ROLE_STORAGE_KEY);
+      } catch {}
+    }
+    AsyncStorage.removeItem(ROLE_STORAGE_KEY).catch(() => {});
+    this.notify();
   }
 
   subscribe(listener: () => void): () => void {

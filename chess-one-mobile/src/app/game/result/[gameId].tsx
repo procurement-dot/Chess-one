@@ -16,8 +16,11 @@ import { useAuthStore } from '../../../store/authStore';
 import { Game, GameResultResponse } from '../../../types/game.types';
 import { AppHeader } from '../../../components/navigation/AppHeader';
 import { AppFooter } from '../../../components/navigation/AppFooter';
-import { AiReviewModal } from '../../../components/game/AiReviewModal';
+import { ReviewGameButton } from '../../../components/review';
 import { RatingChange } from '../../../components/game/RatingChange';
+import { useGameReview } from '../../../hooks/useGameReview';
+import { useReviewGameInfo } from '../../../hooks/useReviewGameInfo';
+import { MOVE_LABELS } from '../../../constants/moveLabels';
 
 export default function GameResultScreen() {
   const router = useRouter();
@@ -28,7 +31,10 @@ export default function GameResultScreen() {
   const [game, setGame] = useState<Game | null>(null);
   const [resultInfo, setResultInfo] = useState<GameResultResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [aiReviewVisible, setAiReviewVisible] = useState(false);
+
+  const { status: reviewStatus, progress: reviewProgress, review, error: reviewError } =
+    useGameReview(gameId || null, { autoRequest: false });
+  const { info: reviewGameInfo } = useReviewGameInfo(gameId || null);
 
   useEffect(() => {
     if (!gameId) return;
@@ -213,15 +219,99 @@ export default function GameResultScreen() {
           </View>
         </View>
 
+        {/* Review Preview Card */}
+        {(() => {
+          const isCompletedGame = !game?.status || game.status === 'COMPLETED';
+          if (!isCompletedGame || reviewStatus === 'FAILED' || reviewError) {
+            return null;
+          }
+
+          if (reviewStatus === 'DONE' && review) {
+            const youColor = reviewGameInfo?.youColor ?? 'w';
+            const myCounts = review.counts[youColor];
+            const accWhite =
+              review.accuracyWhite !== null ? `${Math.round(review.accuracyWhite)}%` : '—';
+            const accBlack =
+              review.accuracyBlack !== null ? `${Math.round(review.accuracyBlack)}%` : '—';
+
+            return (
+              <View style={styles.reviewPreviewCard}>
+                <Text style={styles.reviewPreviewTitle}>Review preview</Text>
+                <View style={styles.reviewAccRow}>
+                  <Text style={styles.reviewAccText}>White {accWhite}</Text>
+                  <Text style={styles.reviewAccDot}>•</Text>
+                  <Text style={styles.reviewAccText}>Black {accBlack}</Text>
+                </View>
+                <View style={styles.reviewPillsRow}>
+                  <View
+                    style={[
+                      styles.reviewPill,
+                      { backgroundColor: `${MOVE_LABELS.BRILLIANT.color}1F`, borderColor: MOVE_LABELS.BRILLIANT.color },
+                    ]}
+                  >
+                    <Text style={[styles.reviewPillText, { color: MOVE_LABELS.BRILLIANT.color }]}>
+                      {MOVE_LABELS.BRILLIANT.symbol} {myCounts.BRILLIANT ?? 0} Brilliant
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.reviewPill,
+                      { backgroundColor: `${MOVE_LABELS.MISTAKE.color}1F`, borderColor: MOVE_LABELS.MISTAKE.color },
+                    ]}
+                  >
+                    <Text style={[styles.reviewPillText, { color: MOVE_LABELS.MISTAKE.color }]}>
+                      {MOVE_LABELS.MISTAKE.symbol} {myCounts.MISTAKE ?? 0} Mistake
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.reviewPill,
+                      { backgroundColor: `${MOVE_LABELS.BLUNDER.color}1F`, borderColor: MOVE_LABELS.BLUNDER.color },
+                    ]}
+                  >
+                    <Text style={[styles.reviewPillText, { color: MOVE_LABELS.BLUNDER.color }]}>
+                      {MOVE_LABELS.BLUNDER.symbol} {myCounts.BLUNDER ?? 0} Blunder
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            );
+          }
+
+          if (reviewStatus === 'PENDING' || reviewStatus === 'RUNNING') {
+            const pct = Math.max(0, Math.min(100, Math.round(reviewProgress)));
+            return (
+              <View style={styles.reviewPreviewCard}>
+                <Text style={styles.reviewPreviewTitle}>Review preview</Text>
+                <Text style={styles.reviewPreviewSub}>Analysing… {pct}%</Text>
+                <View style={styles.reviewProgressTrack}>
+                  <View style={[styles.reviewProgressFill, { width: `${pct}%` }]} />
+                </View>
+              </View>
+            );
+          }
+
+          if (reviewStatus === 'IDLE') {
+            return (
+              <View style={styles.reviewPreviewCard}>
+                <Text style={styles.reviewPreviewTitle}>Review preview</Text>
+                <Text style={styles.reviewPreviewSub}>
+                  Get your accuracy and move-by-move feedback.
+                </Text>
+              </View>
+            );
+          }
+
+          return null;
+        })()}
+
         {/* Action Buttons */}
         <View style={styles.actionsCol}>
-          <TouchableOpacity
-            style={styles.aiReviewBtn}
-            activeOpacity={0.85}
-            onPress={() => setAiReviewVisible(true)}
-          >
-            <Text style={styles.aiReviewBtnText}>✨ 🤖 AI Match Review & Move Analysis</Text>
-          </TouchableOpacity>
+          <ReviewGameButton
+            gameId={gameId}
+            gameStatus={game?.status}
+            variant="primary"
+          />
 
           <TouchableOpacity
             style={styles.primaryBtn}
@@ -240,13 +330,6 @@ export default function GameResultScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
-
-      {/* AI Match Review Modal */}
-      <AiReviewModal
-        visible={aiReviewVisible}
-        gameId={gameId}
-        onClose={() => setAiReviewVisible(false)}
-      />
 
       {/* Persistent Bottom Footer */}
       <AppFooter activeTab="home" />
@@ -395,24 +478,65 @@ const styles = StyleSheet.create({
   actionsCol: {
     gap: 12,
   },
-  aiReviewBtn: {
-    backgroundColor: '#4F46E5',
-    height: 52,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
+  reviewPreviewCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: SIZES.radiusCard,
+    padding: 16,
     borderWidth: 1,
-    borderColor: '#818CF8',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
+    borderColor: COLORS.border,
+    marginBottom: 16,
   },
-  aiReviewBtnText: {
-    color: COLORS.textHeading,
-    fontSize: 16,
+  reviewPreviewTitle: {
+    fontSize: 14,
     fontWeight: '700',
+    color: COLORS.textHeading,
+    marginBottom: 6,
+  },
+  reviewPreviewSub: {
+    fontSize: 13,
+    color: COLORS.textBody,
+  },
+  reviewAccRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  reviewAccText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textHeading,
+  },
+  reviewAccDot: {
+    fontSize: 14,
+    color: COLORS.textBody,
+  },
+  reviewPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  reviewPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  reviewPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  reviewProgressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.border,
+    overflow: 'hidden',
+    marginTop: 10,
+  },
+  reviewProgressFill: {
+    height: '100%',
+    backgroundColor: COLORS.primary,
+    borderRadius: 3,
   },
   primaryBtn: {
     backgroundColor: COLORS.primary,

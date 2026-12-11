@@ -239,7 +239,7 @@ export const InviteFriendModal: React.FC<InviteFriendModalProps> = ({
                         ) : !item.isOnline ? (
                           <Text style={styles.inviteBtnTextOffline}>Offline</Text>
                         ) : (
-                          <Text style={styles.inviteBtnText}>⚔️ Invite</Text>
+                          <Text style={styles.inviteBtnText}>Invite</Text>
                         )}
                       </TouchableOpacity>
                     </View>

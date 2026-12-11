@@ -9,8 +9,7 @@ import {
   Modal,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuthStore, authStore } from '../../store/authStore';
-import { toBackendRole } from '../../utils/role.utils';
+import { useAuthStore } from '../../store/authStore';
 import { useRoleStore, roleStore, UserRole, ALLOWED_ROLES } from '../../features/roles/roleStore';
 import { COLORS, SIZES, FONTS, SHADOWS } from '../../constants/chessone-theme';
 import { Feather } from '@expo/vector-icons';
@@ -54,9 +53,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   };
 
   const handleSelectRole = (selectedRole: UserRole) => {
-    roleStore.setRole(selectedRole);
-    if (user) {
-      authStore.updateUser({ role: toBackendRole(selectedRole) });
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      roleStore.setRole(selectedRole);
     }
     setRoleModalVisible(false);
   };
@@ -107,77 +105,89 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           )}
         </View>
 
-        {/* Right: Authenticated User Chip or Sign In */}
-        {rightAction === 'profile' && (
+        {/* Right: Extra Action, Authenticated User Chip or Sign In */}
+        {(rightAction === 'profile' || Boolean(extraRightAction)) && (
           <View style={styles.rightSection}>
             {extraRightAction}
-            {/* Interactive Role Switcher Dropdown (Top Right) */}
-            <TouchableOpacity
-              style={styles.roleChip}
-              activeOpacity={0.75}
-              onPress={() => setRoleModalVisible(true)}
-            >
-              <Text style={styles.roleChipText}>{role}</Text>
-              <Feather name="chevron-down" size={14} color={COLORS.primary} style={{ marginLeft: 4 }} />
-            </TouchableOpacity>
+            {rightAction === 'profile' && (
+              <>
+                {/* Role Badge (interactive only in __DEV__, display-only in production) */}
+                {typeof __DEV__ !== 'undefined' && __DEV__ ? (
+                  <TouchableOpacity
+                    style={styles.roleChip}
+                    activeOpacity={0.75}
+                    onPress={() => setRoleModalVisible(true)}
+                  >
+                    <Text style={styles.roleChipText}>{role}</Text>
+                    <Feather name="chevron-down" size={14} color={COLORS.primary} style={{ marginLeft: 4 }} />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.roleChip}>
+                    <Text style={styles.roleChipText}>{role}</Text>
+                  </View>
+                )}
 
-            {isAuthenticated && user ? (
-              <TouchableOpacity
-                style={styles.userAvatar}
-                activeOpacity={0.75}
-                onPress={handleProfilePress}
-                accessibilityLabel="Open profile"
-              >
-                <Text style={styles.userInitial}>
-                  {(user.name || user.email || 'P')[0].toUpperCase()}
-                </Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={styles.signInBtn}
-                activeOpacity={0.8}
-                onPress={handleProfilePress}
-              >
-                <Text style={styles.signInBtnText}>Sign In</Text>
-              </TouchableOpacity>
+                {isAuthenticated && user ? (
+                  <TouchableOpacity
+                    style={styles.userAvatar}
+                    activeOpacity={0.75}
+                    onPress={handleProfilePress}
+                    accessibilityLabel="Open profile"
+                  >
+                    <Text style={styles.userInitial}>
+                      {(user.name || user.email || 'P')[0].toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.signInBtn}
+                    activeOpacity={0.8}
+                    onPress={handleProfilePress}
+                  >
+                    <Text style={styles.signInBtnText}>Sign In</Text>
+                  </TouchableOpacity>
+                )}
+              </>
             )}
           </View>
         )}
       </View>
 
-      {/* Role Picker Modal: 4 exact options (Student · Coach · School · Organizer) */}
-      <Modal
-        visible={roleModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRoleModalVisible(false)}
-      >
-        <TouchableOpacity
-          style={styles.modalBackdrop}
-          activeOpacity={1}
-          onPress={() => setRoleModalVisible(false)}
+      {/* Role Picker Modal: display-only preview in __DEV__ */}
+      {typeof __DEV__ !== 'undefined' && __DEV__ && (
+        <Modal
+          visible={roleModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRoleModalVisible(false)}
         >
-          <View style={styles.roleMenuCard}>
-            <Text style={styles.roleMenuTitle}>Switch View / Role</Text>
-            {ALLOWED_ROLES.map((r) => {
-              const isCurrent = role === r;
-              return (
-                <TouchableOpacity
-                  key={r}
-                  style={[styles.roleMenuItem, isCurrent && styles.roleMenuItemActive]}
-                  onPress={() => handleSelectRole(r)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.roleMenuItemText, isCurrent && styles.roleMenuItemTextActive]}>
-                    {r}
-                  </Text>
-                  {isCurrent && <Feather name="check" size={16} color={COLORS.primary} />}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </TouchableOpacity>
-      </Modal>
+          <TouchableOpacity
+            style={styles.modalBackdrop}
+            activeOpacity={1}
+            onPress={() => setRoleModalVisible(false)}
+          >
+            <View style={styles.roleMenuCard}>
+              <Text style={styles.roleMenuTitle}>Switch View / Role</Text>
+              {ALLOWED_ROLES.map((r) => {
+                const isCurrent = role === r;
+                return (
+                  <TouchableOpacity
+                    key={r}
+                    style={[styles.roleMenuItem, isCurrent && styles.roleMenuItemActive]}
+                    onPress={() => handleSelectRole(r)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.roleMenuItemText, isCurrent && styles.roleMenuItemTextActive]}>
+                      {r}
+                    </Text>
+                    {isCurrent && <Feather name="check" size={16} color={COLORS.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </TouchableOpacity>
+        </Modal>
+      )}
     </View>
   );
 };

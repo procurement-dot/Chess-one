@@ -108,6 +108,24 @@ class GameStore {
     this.notify();
   }
 
+  updateGameId(oldId: number | string, newId: number | string, newCode?: string) {
+    if (!this.state.currentGame) return;
+    if (
+      String(this.state.currentGame.id) === String(oldId) ||
+      String((this.state.currentGame as any).gameId) === String(oldId)
+    ) {
+      this.state = {
+        ...this.state,
+        currentGame: {
+          ...this.state.currentGame,
+          id: Number(newId) || this.state.currentGame.id,
+          ...(newCode ? { gameCode: newCode } : {}),
+        },
+      };
+      this.notify();
+    }
+  }
+
   updateGameState(state: Partial<GameState>) {
     this.state = {
       ...this.state,

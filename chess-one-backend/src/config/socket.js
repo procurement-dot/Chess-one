@@ -197,25 +197,24 @@ function emitToUser(userId, event, payload) {
     console.warn(`[Socket] emitToUser failed: io not set (event=${event}, userId=${userId})`);
     return;
   }
+
   const numericId = parseInt(userId, 10);
-  console.log(`[Socket] emitToUser event=${event} userId=${userId} (numeric=${numericId})`);
+  const targets = new Set();
+  targets.add(`user:${userId}`);
 
-  // Emit to user room (both string and numeric format)
-  io.to(`user:${userId}`).emit(event, payload);
-  if (!isNaN(numericId) && String(numericId) !== String(userId)) {
-    io.to(`user:${numericId}`).emit(event, payload);
-  }
-
-  // Also emit directly to every active socket registered for this user
   if (!isNaN(numericId)) {
+    targets.add(`user:${numericId}`);
     const sockets = userSockets.get(numericId);
     if (sockets && sockets.size > 0) {
       for (const socketId of sockets) {
-        console.log(`[Socket] emitToUser direct to socketId=${socketId} for userId=${numericId}`);
-        io.to(socketId).emit(event, payload);
+        targets.add(socketId);
       }
     }
   }
+
+  const targetArray = Array.from(targets);
+  console.log(`[Socket] emitToUser event=${event} userId=${userId} targets=${targetArray.length}`);
+  io.to(targetArray).emit(event, payload);
 }
 
 /**

@@ -45,6 +45,13 @@ enum InvitationStatus {
   CANCELLED
 }
 
+enum ReviewStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
 enum UserRole {
   PLAYER
   STUDENT
@@ -78,13 +85,14 @@ model User {
   name           String
   email          String   @unique
   googleId       String?  @unique
+  passwordHash   String?
   avatarUrl      String?
   role           UserRole @default(STUDENT)
   rating         Int      @default(1200)
   gamesPlayed    Int      @default(0)
   school         String?
   schoolClass    String?
-  level          String?   // "Beginner" | "Developing" | "Advanced"
+  level          String? // "Beginner" | "Developing" | "Advanced"
   fideId         String?
   parentName     String?
   parentEmail    String?
@@ -106,34 +114,34 @@ model User {
 }
 
 model Game {
-  id            Int          @id @default(autoincrement())
-  gameCode      String       @unique
-  gameType      GameType     @default(PLAYER_VS_PLAYER)
-  status        GameStatus   @default(WAITING)
+  id       Int        @id @default(autoincrement())
+  gameCode String     @unique
+  gameType GameType   @default(PLAYER_VS_PLAYER)
+  status   GameStatus @default(WAITING)
 
-  createdBy     Int
-  creator       User         @relation("CreatedBy", fields: [createdBy], references: [id])
+  createdBy Int
+  creator   User @relation("CreatedBy", fields: [createdBy], references: [id])
 
   whitePlayerId Int?
-  whitePlayer   User?        @relation("WhitePlayer", fields: [whitePlayerId], references: [id])
+  whitePlayer   User? @relation("WhitePlayer", fields: [whitePlayerId], references: [id])
 
   blackPlayerId Int?
-  blackPlayer   User?        @relation("BlackPlayer", fields: [blackPlayerId], references: [id])
+  blackPlayer   User? @relation("BlackPlayer", fields: [blackPlayerId], references: [id])
 
-  aiDifficulty  AIDifficulty?
+  aiDifficulty AIDifficulty?
 
-  timeControl   String
+  timeControl String
 
-  whiteTimeMs   Int?
-  blackTimeMs   Int?
+  whiteTimeMs Int?
+  blackTimeMs Int?
 
-  fen           String
-  pgn           String       @default("")
-  currentTurn   PlayerColor  @default(WHITE)
+  fen         String
+  pgn         String      @default("")
+  currentTurn PlayerColor @default(WHITE)
 
-  result        GameResult?
-  winnerId      Int?
-  winner        User?        @relation("GameWinner", fields: [winnerId], references: [id])
+  result   GameResult?
+  winnerId Int?
+  winner   User?       @relation("GameWinner", fields: [winnerId], references: [id])
 
   ratingApplied     Boolean @default(false)
   whiteRatingChange Int?
@@ -141,18 +149,19 @@ model Game {
 
   drawOfferFrom PlayerColor?
 
-  lastMoveAt    DateTime?
+  lastMoveAt DateTime?
 
-  createdAt     DateTime     @default(now())
-  startedAt     DateTime?
-  finishedAt    DateTime?
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
 
-  tournamentId      Int?
-  tournament        Tournament?        @relation(fields: [tournamentId], references: [id])
-  pairing           TournamentPairing?
+  tournamentId Int?
+  tournament   Tournament?        @relation(fields: [tournamentId], references: [id])
+  pairing      TournamentPairing?
 
-  invitations   GameInvitation[]
-  moves         GameMove[]
+  invitations GameInvitation[]
+  moves       GameMove[]
+  review      GameReview?
 
   @@index([gameCode])
   @@index([status])
@@ -172,9 +181,9 @@ model GameInvitation {
   expiresAt   DateTime
   respondedAt DateTime?
 
-  game        Game             @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  sender      User             @relation("SentInvitations", fields: [senderId], references: [id])
-  receiver    User             @relation("ReceivedInvitations", fields: [receiverId], references: [id])
+  game     Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  sender   User @relation("SentInvitations", fields: [senderId], references: [id])
+  receiver User @relation("ReceivedInvitations", fields: [receiverId], references: [id])
 
   @@index([gameId])
   @@index([receiverId, status])
@@ -188,41 +197,74 @@ model GameMove {
   playerId   Int?
   color      PlayerColor
 
-  from       String
-  to         String
-  promotion  String?
-  san        String
+  from      String
+  to        String
+  promotion String?
+  san       String
 
-  fenAfter   String
+  fenAfter String
 
-  createdAt  DateTime    @default(now())
+  createdAt DateTime @default(now())
 
-  game       Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  player     User?       @relation(fields: [playerId], references: [id])
+  game   Game  @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  player User? @relation(fields: [playerId], references: [id])
 
   @@index([gameId, moveNumber])
 }
 
+model GameReview {
+  id     Int  @id @default(autoincrement())
+  gameId Int  @unique
+  game   Game @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  status        ReviewStatus @default(PENDING)
+  progress      Int          @default(0) // 0-100
+  depth         Int          @default(14)
+  engineVersion String? // e.g. "stockfish-lite-single"
+  reviewVersion Int          @default(1) // bump when classification logic changes, to know which reviews are stale
+
+  whiteRating Int? // rating used for Expected Points at review time
+  blackRating Int?
+
+  accuracyWhite Float?
+  accuracyBlack Float?
+  openingName   String?
+  openingEco    String?
+
+  moves   Json? // per-move array from analyseGame()
+  summary Json? // { counts, evalGraph, keyMoments, coach: { summary, verdict, keyTakeaway, turningPoint, coachRating } }
+
+  error         String?
+  attempts      Int       @default(0)
+  requestedById Int? // user who first requested it (no relation needed)
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status])
+}
+
 model Tournament {
-  id           Int              @id @default(autoincrement())
+  id           Int                @id @default(autoincrement())
   name         String
   description  String?
-  format       TournamentFormat @default(ROUND_ROBIN)
+  format       TournamentFormat   @default(ROUND_ROBIN)
   timeControl  String
-  totalRounds  Int?             // ROUND_ROBIN: calculated at start (Phase 2). SWISS: set by organiser.
-  maxPlayers   Int              @default(16)
+  totalRounds  Int? // ROUND_ROBIN: calculated at start (Phase 2). SWISS: set by organiser.
+  maxPlayers   Int                @default(16)
   startsAt     DateTime
-  status       TournamentStatus @default(UPCOMING)
-  currentRound Int              @default(0)
-  isRated      Boolean          @default(true)
+  status       TournamentStatus   @default(UPCOMING)
+  currentRound Int                @default(0)
+  isRated      Boolean            @default(true)
   createdBy    Int
-  creator      User             @relation("TournamentCreator", fields: [createdBy], references: [id])
+  creator      User               @relation("TournamentCreator", fields: [createdBy], references: [id])
   players      TournamentPlayer[]
   rounds       TournamentRound[]
   games        Game[]
   cancelledAt  DateTime?
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
   @@index([status, startsAt])
   @@index([createdBy])
@@ -246,13 +288,13 @@ model TournamentPlayer {
 }
 
 model TournamentRound {
-  id           Int         @id @default(autoincrement())
+  id           Int                 @id @default(autoincrement())
   tournamentId Int
   roundNumber  Int
-  status       RoundStatus @default(PENDING)
+  status       RoundStatus         @default(PENDING)
   startedAt    DateTime?
   finishedAt   DateTime?
-  tournament   Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  tournament   Tournament          @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   pairings     TournamentPairing[]
 
   @@unique([tournamentId, roundNumber])

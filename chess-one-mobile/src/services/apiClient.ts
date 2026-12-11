@@ -1,8 +1,6 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 import { authStore } from '../store/authStore';
-import { roleStore } from '../features/roles/roleStore';
-import { toBackendRole } from '../utils/role.utils';
 
 /**
  * Resolve the backend API base URL based on platform and environment
@@ -25,6 +23,10 @@ export function getApiBaseUrl(): string {
         return envUrl.trim();
       }
       return 'https://chess-one.onrender.com';
+    } else {
+      // Local web development: talk directly to local backend on port 4000
+      const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+      return `${protocol}//${hostname}:4000`;
     }
   }
 
@@ -34,12 +36,6 @@ export function getApiBaseUrl(): string {
       return envUrl.replace('localhost', '10.0.2.2');
     }
     return envUrl.trim();
-  }
-
-  if (typeof window !== 'undefined' && window.location?.hostname) {
-    const hostname = window.location.hostname;
-    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
-    return `${protocol}//${hostname}:4000`;
   }
 
   if (Platform.OS === 'android') {
@@ -85,13 +81,6 @@ apiClient.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
-
-    try {
-      const activeRole = roleStore.getRole();
-      if (activeRole) {
-        config.headers['x-user-role'] = toBackendRole(activeRole);
-      }
-    } catch {}
 
     return config;
   },

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthState, GoogleUser } from '../types/auth.types';
+import { roleStore } from '../features/roles/roleStore';
 
 type Listener = () => void;
 
@@ -47,7 +48,7 @@ function setStoredString(key: string, val: string | null) {
   } catch {}
 }
 
-export function extractUserFromToken(token: string | null): { id: string; email?: string; name?: string } | null {
+export function extractUserFromToken(token: string | null): { id: string; email?: string; name?: string; role?: any } | null {
   if (!token) return null;
   try {
     const parts = token.split('.');
@@ -62,6 +63,7 @@ export function extractUserFromToken(token: string | null): { id: string; email?
           id: String(id),
           email: payload.email,
           name: payload.name,
+          role: payload.role,
         };
       }
     }
@@ -78,6 +80,7 @@ function getStoredUser(): GoogleUser | null {
     if (user) {
       if (tokenUser?.id) user.id = tokenUser.id;
       if (!user.email && tokenUser?.email) user.email = tokenUser.email;
+      if (tokenUser?.role) user.role = tokenUser.role;
       if (!user.name || user.name?.startsWith('Player #') || user.name?.startsWith('Player ') || user.name === 'Chess Player') {
         if (tokenUser?.name && !tokenUser.name.startsWith('Player')) {
           user.name = tokenUser.name;
@@ -96,6 +99,7 @@ function getStoredUser(): GoogleUser | null {
         id: tokenUser.id,
         email: tokenUser.email || '',
         name: tokenUser.name || tokenUser.email?.split('@')[0] || `Player ${tokenUser.id}`,
+        role: tokenUser.role,
       };
     }
     return user;
@@ -108,6 +112,9 @@ class AuthStore {
     const token = getStoredString(STORAGE_TOKEN_KEY);
     const user = getStoredUser();
     const googleIdToken = getStoredString(STORAGE_GOOGLE_KEY);
+    if (user?.role) {
+      roleStore.syncFromServer(user.role);
+    }
     return {
       isAuthenticated: Boolean(token),
       user,
@@ -189,6 +196,10 @@ class AuthStore {
       AsyncStorage.setItem(STORAGE_GOOGLE_KEY, idToken).catch(() => {});
     }
 
+    if (finalUser?.role) {
+      roleStore.syncFromServer(finalUser.role);
+    }
+
     this.state = {
       isAuthenticated: Boolean(token),
       user: finalUser,
@@ -204,6 +215,9 @@ class AuthStore {
     const updated = this.state.user
       ? { ...this.state.user, ...partial }
       : (partial as GoogleUser);
+    if (updated?.role) {
+      roleStore.syncFromServer(updated.role);
+    }
     this.state = {
       ...this.state,
       user: updated,
@@ -233,6 +247,7 @@ class AuthStore {
         id: tokenUser.id,
         name: bestName,
         email: updatedUser.email || tokenUser.email,
+        role: updatedUser.role || tokenUser.role,
       };
     } else if (tokenUser && !updatedUser) {
       let resolvedName = tokenUser.name && !tokenUser.name.startsWith('Player') ? tokenUser.name : null;
@@ -245,10 +260,14 @@ class AuthStore {
         id: tokenUser.id,
         email: tokenUser.email || '',
         name: resolvedName || `Player ${tokenUser.id}`,
+        role: tokenUser.role,
       };
     }
     if (updatedUser) {
       setStoredString(STORAGE_USER_KEY, JSON.stringify(updatedUser));
+      if (updatedUser.role) {
+        roleStore.syncFromServer(updatedUser.role);
+      }
     }
 
     this.state = {
@@ -261,9 +280,16 @@ class AuthStore {
   }
 
   clearAuth() {
+    roleStore.clearServerRole();
     setStoredString(STORAGE_TOKEN_KEY, null);
     setStoredString(STORAGE_USER_KEY, null);
     setStoredString(STORAGE_GOOGLE_KEY, null);
+    AsyncStorage.multiRemove([
+      STORAGE_TOKEN_KEY,
+      STORAGE_USER_KEY,
+      STORAGE_GOOGLE_KEY,
+      '@chessone_user',
+    ]).catch(() => {});
     this.state = {
       isAuthenticated: false,
       user: null,

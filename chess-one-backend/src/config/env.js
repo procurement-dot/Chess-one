@@ -15,4 +15,5 @@ module.exports = {
   DEV_USER_ID: process.env.DEV_USER_ID ? parseInt(process.env.DEV_USER_ID, 10) : 1,
   OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
   OPENROUTER_MODEL: process.env.OPENROUTER_MODEL || "google/gemini-2.5-flash",
+  REVIEW_DEPTH: process.env.REVIEW_DEPTH ? parseInt(process.env.REVIEW_DEPTH, 10) : 14,
 };

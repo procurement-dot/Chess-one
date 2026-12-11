@@ -5,7 +5,6 @@ import { useRoleStore } from '../roles/roleStore';
 import { StudentHome } from './StudentHome';
 import { CoachHome } from './CoachHome';
 import { SchoolHome } from './SchoolHome';
-import { OrganiserHome } from './OrganiserHome';
 import { COLORS } from '../../constants/chessone-theme';
 import { AppHeader } from '../../components/navigation/AppHeader';
 import { AppFooter } from '../../components/navigation/AppFooter';
@@ -21,9 +20,6 @@ export const HomeScreen = () => {
         return <CoachHome />;
       case 'School':
         return <SchoolHome />;
-      case 'Organizer':
-      case 'Organiser':
-        return <OrganiserHome />;
       default:
         return <StudentHome />;
     }

@@ -525,7 +525,7 @@ export default function LoginScreen() {
                   activeOpacity={0.85}
                   onPress={() => router.push('/play/create' as any)}
                 >
-                  <Text style={styles.enterHubButtonText}>⚔️ Start a Match ›</Text>
+                  <Text style={styles.enterHubButtonText}>Start a Match ›</Text>
                 </TouchableOpacity>
 
                 {/* Sign Out Button */}
@@ -866,7 +866,7 @@ export default function LoginScreen() {
                                   <View style={styles.matchOpponentRow}>
                                     <View style={styles.matchModeIconBox}>
                                       <Text style={styles.matchModeIcon}>
-                                        {g.gameType === 'PLAYER_VS_AI' ? '🤖' : '⚔️'}
+                                        {g.gameType === 'PLAYER_VS_AI' ? 'AI' : 'VS'}
                                       </Text>
                                     </View>
                                     <View style={styles.matchOpponentTextCol}>
@@ -962,7 +962,7 @@ export default function LoginScreen() {
                   activeOpacity={0.85}
                   onPress={() => router.push('/play/create' as any)}
                 >
-                  <Text style={styles.enterHubButtonText}>⚔️ Start a Match ›</Text>
+                  <Text style={styles.enterHubButtonText}>Start a Match ›</Text>
                 </TouchableOpacity>
 
                 {/* Sign Out Button */}

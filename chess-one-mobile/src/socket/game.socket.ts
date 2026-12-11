@@ -9,6 +9,7 @@ import {
   YourGameEvent,
   TournamentUpdatedEvent,
 } from '../types/tournament.types';
+import { ReviewStatus } from '../types/review.types';
 
 class GameSocketManager {
   private socket: Socket | null = null;
@@ -628,6 +629,53 @@ class GameSocketManager {
   onTournamentUpdated(callback: (event: TournamentUpdatedEvent) => void): () => void {
     this.connect();
     return this.registerHandler('tournament:updated', callback);
+  }
+
+  onReviewProgress(callback: (p: { gameId: number; progress: number }) => void): () => void {
+    this.connect();
+    return this.registerHandler('review:progress', callback);
+  }
+
+  onReviewDone(callback: (p: { gameId: number }) => void): () => void {
+    this.connect();
+    return this.registerHandler('review:done', callback);
+  }
+
+  onReviewFailed(callback: (p: { gameId: number; message: string }) => void): () => void {
+    this.connect();
+    return this.registerHandler('review:failed', callback);
+  }
+
+  requestReviewStatus(
+    gameId: number | string
+  ): Promise<{
+    ok: boolean;
+    gameId?: number;
+    status?: ReviewStatus;
+    progress?: number;
+    error?: string | null;
+    code?: string;
+    message?: string;
+  }> {
+    return new Promise((resolve) => {
+      const socket = this.ensureConnected();
+      let settled = false;
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, code: 'TIMEOUT' });
+        }
+      }, 5000);
+
+      socket.emit('review:status', { gameId }, (res: any) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(res || { ok: false, code: 'INVALID_RESPONSE' });
+        }
+      });
+    });
   }
 
   getSocket(): Socket | null {

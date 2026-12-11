@@ -10,7 +10,6 @@ import {
   MakeMoveResponse,
   GameResultResponse,
   MyGamesResponse,
-  AiReviewResponse,
   OnlineUser,
   QuickInviteResponse,
 } from '../types/game.types';
@@ -133,7 +132,7 @@ class GameService {
     }
   ): Promise<{ from: string; to: string; promotion?: string; san: string }> {
     const res = await apiClient.post<any>(`/api/games/${gameId}/ai-move`, payload, {
-      timeout: 5000,
+      timeout: 2500,
     });
     const data = res.data;
     if (data?.data) {
@@ -236,21 +235,6 @@ class GameService {
       params,
     });
     return res.data;
-  }
-
-  /**
-   * Request Grandmaster AI Review for a match
-   * POST /api/games/:gameId/ai-review
-   */
-  async getAiReview(
-    gameId: number | string,
-    body?: { moves?: any[]; fen?: string }
-  ): Promise<AiReviewResponse> {
-    const res = await apiClient.post<{ success: boolean; review: AiReviewResponse }>(
-      `/api/games/${gameId}/ai-review`,
-      body || {}
-    );
-    return res.data.review;
   }
 
   /**

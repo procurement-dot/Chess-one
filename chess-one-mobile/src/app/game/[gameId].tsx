@@ -23,7 +23,7 @@ import { DrawConfirmModal } from '../../components/game/DrawConfirmModal';
 import { ResignConfirmModal } from '../../components/game/ResignConfirmModal';
 import { GameOverModal } from '../../components/game/GameOverModal';
 import { GameAbortModal } from '../../components/game/GameAbortModal';
-import { AiReviewModal } from '../../components/game/AiReviewModal';
+import { ReviewGameButton } from '../../components/review';
 import { TournamentGameBanner } from '../../components/game/TournamentGameBanner';
 import { authStore, useAuthStore } from '../../store/authStore';
 import { gameSocket } from '../../socket/game.socket';
@@ -73,7 +73,6 @@ export default function LiveGameScreen() {
   const [drawFeedbackText, setDrawFeedbackText] = useState<string | null>(null);
   const [invertedOrientation, setInvertedOrientation] = useState(false);
   const [gameOverModalVisible, setGameOverModalVisible] = useState(false);
-  const [aiReviewModalVisible, setAiReviewModalVisible] = useState(false);
 
   // Abort modal states (triggered exclusively by server events or authoritative cancellation)
   const [abortModalVisible, setAbortModalVisible] = useState(false);
@@ -209,7 +208,7 @@ export default function LiveGameScreen() {
     );
   }
 
-  if (isLoading || !game) {
+  if (!game) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <StatusBar barStyle="light-content" />
@@ -315,7 +314,7 @@ export default function LiveGameScreen() {
 
         <View style={styles.headerCenter}>
           <Text style={styles.headerGameType}>
-            {game?.gameType === 'PLAYER_VS_AI' ? '🤖 Play vs AI' : 'Live Match'}
+            {game?.gameType === 'PLAYER_VS_AI' ? 'Play vs AI' : 'Live Match'}
           </Text>
           <Text style={styles.headerSubtitle}>
             {game?.timeControl} • {game?.gameCode ? `#${game.gameCode}` : `Match #${gameId}`}
@@ -325,7 +324,7 @@ export default function LiveGameScreen() {
         {/* Engine / Socket Status Badge */}
         {game?.gameType === 'PLAYER_VS_AI' ? (
           <View style={[styles.connBadge, styles.connBadgeAI]}>
-            <Text style={styles.connTextAI}>🤖 Engine Ready</Text>
+            <Text style={styles.connTextAI}>Engine Ready</Text>
           </View>
         ) : (
           <View
@@ -464,15 +463,11 @@ export default function LiveGameScreen() {
         <View style={styles.actionsSection}>
           {status === 'COMPLETED' || result ? (
             <View style={styles.completedActionsBar}>
-              <TouchableOpacity
-                style={styles.aiReviewActionBtn}
-                activeOpacity={0.8}
-                onPress={() => setAiReviewModalVisible(true)}
-              >
-                <Text style={styles.aiReviewActionBtnText}>
-                  ✨ 🤖 AI Match Review & Move Analysis
-                </Text>
-              </TouchableOpacity>
+              <ReviewGameButton
+                gameId={game?.id ?? gameId}
+                gameStatus={status}
+                variant="primary"
+              />
 
               <TouchableOpacity
                 style={styles.viewResultBtn}
@@ -565,10 +560,7 @@ export default function LiveGameScreen() {
               }
             : undefined
         }
-        onAiReview={() => {
-          setGameOverModalVisible(false);
-          setAiReviewModalVisible(true);
-        }}
+        gameId={game?.id ?? gameId}
         onViewResults={() => {
           setGameOverModalVisible(false);
           router.replace(`/game/result/${gameId}` as any);
@@ -603,17 +595,6 @@ export default function LiveGameScreen() {
           } else {
             router.replace('/community' as any);
           }
-        }}
-      />
-
-      {/* AI Game Review Modal */}
-      <AiReviewModal
-        visible={aiReviewModalVisible}
-        gameId={gameId}
-        onClose={() => setAiReviewModalVisible(false)}
-        onViewFullResults={() => {
-          setAiReviewModalVisible(false);
-          router.replace(`/game/result/${gameId}` as any);
         }}
       />
     </SafeAreaView>
@@ -787,24 +768,6 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 8,
     marginVertical: 4,
-  },
-  aiReviewActionBtn: {
-    backgroundColor: '#4F46E5',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#818CF8',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  aiReviewActionBtnText: {
-    color: COLORS.textHeading,
-    fontSize: 15,
-    fontWeight: '800',
   },
   viewResultBtn: {
     backgroundColor: COLORS.primary,

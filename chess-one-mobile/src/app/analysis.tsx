@@ -100,12 +100,14 @@ export default function AnalysisScreen() {
             </Text>
           )}
 
-          {currentGame && (
+          {currentGame && currentGame.status === 'COMPLETED' && (
             <TouchableOpacity
               style={styles.reviewModalLink}
-              onPress={() => router.push(`/game/result/${currentGame.id}` as any)}
+              accessibilityRole="button"
+              accessibilityLabel="Open Game Review"
+              onPress={() => router.push(`/review/${currentGame.id}` as any)}
             >
-              <Text style={styles.reviewModalLinkText}>Open Full Move Review in Result Hub ›</Text>
+              <Text style={styles.reviewModalLinkText}>Open Game Review ›</Text>
             </TouchableOpacity>
           )}
         </View>

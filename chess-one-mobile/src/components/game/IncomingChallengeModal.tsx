@@ -44,7 +44,7 @@ export const IncomingChallengeModal: React.FC<IncomingChallengeModalProps> = ({
         <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
           {/* Header Icon */}
           <View style={styles.iconCircle}>
-            <Text style={styles.iconText}>⚔️</Text>
+            <Text style={styles.iconText}>♟️</Text>
           </View>
 
           <Text style={styles.title}>New Match Challenge!</Text>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { gameSocket } from '../../socket/game.socket';
@@ -25,9 +25,18 @@ export function GlobalInvitationWatcher() {
     timeControl: string;
   } | null>(null);
 
+  const hasIncomingRef = useRef<boolean>(false);
+  useEffect(() => {
+    hasIncomingRef.current = Boolean(incomingInvitation);
+  }, [incomingInvitation]);
+
+  const pathnameRef = useRef<string>(pathname || '');
+  useEffect(() => {
+    pathnameRef.current = pathname || '';
+  }, [pathname]);
+
   useEffect(() => {
     if (!isAuthenticated) {
-      setIncomingInvitation(null);
       return;
     }
 
@@ -49,31 +58,45 @@ export function GlobalInvitationWatcher() {
       setIncomingInvitation(normInv);
     });
 
-    // 2. Fast polling fallback to catch pending invitations (e.g. if socket packet was dropped)
+    // 2. Polling fallback with backoff on 503/network failures
+    let nextAllowedPollAt = 0;
+    let inFlight = false;
+
     const checkPendingInvitations = async () => {
-      if (incomingInvitation || (pathname && pathname.startsWith('/game/'))) {
+      if (
+        inFlight ||
+        hasIncomingRef.current ||
+        pathnameRef.current.startsWith('/game/') ||
+        Date.now() < nextAllowedPollAt
+      ) {
         return;
       }
+
+      inFlight = true;
       try {
         const invs = await gameService.getInvitations();
         if (invs && invs.length > 0) {
           const first = invs[0];
-          setIncomingInvitation((prev) => {
-            if (!prev) return first;
-            return prev;
-          });
+          setIncomingInvitation((prev) => prev || first);
         }
-      } catch {}
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (status === 503 || !err?.response) {
+          nextAllowedPollAt = Date.now() + 30000;
+        }
+      } finally {
+        inFlight = false;
+      }
     };
 
     checkPendingInvitations();
-    const interval = setInterval(checkPendingInvitations, 3000);
+    const interval = setInterval(checkPendingInvitations, 10000);
 
     return () => {
       unsubInv();
       clearInterval(interval);
     };
-  }, [isAuthenticated, pathname, incomingInvitation]);
+  }, [isAuthenticated]);
 
   const handleAccept = async (invitationId: number) => {
     setIsProcessing(true);
@@ -129,8 +152,8 @@ export function GlobalInvitationWatcher() {
     }
   };
 
-  // Do not overlay invitation prompts if user is already playing inside /game/[gameId]
-  if (pathname && pathname.startsWith('/game/')) {
+  // Do not overlay invitation prompts if user is already playing inside /game/[gameId] or logged out
+  if (!isAuthenticated || (pathname && pathname.startsWith('/game/'))) {
     return null;
   }
 

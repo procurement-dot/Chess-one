@@ -8,15 +8,30 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Square, PieceSymbol, Color } from 'chess.js';
+import Svg, { Line, Polygon } from 'react-native-svg';
 import { ChessPiece } from './ChessPiece';
 import {
   coordsToSquare,
+  squareToCoords,
   isSquareLight,
   FILES,
   RANKS,
   DEFAULT_FEN,
 } from '../../utils/chess.utils';
 import { LastMove } from '../../types/chess.types';
+import { MoveLabel } from '../../types/review.types';
+import { MoveLabelBadge } from '../review/MoveLabelBadge';
+
+export interface ChessBoardArrow {
+  from: Square;
+  to: Square;
+  color?: string;
+}
+
+export interface ChessBoardSquareBadge {
+  square: Square;
+  label: MoveLabel;
+}
 
 interface ChessBoardProps {
   fen: string;
@@ -26,11 +41,25 @@ interface ChessBoardProps {
   inCheckSquare: Square | null;
   onSquarePress: (square: Square) => void;
   orientation?: 'w' | 'b';
+  arrows?: ChessBoardArrow[];
+  squareBadge?: ChessBoardSquareBadge | null;
+  interactive?: boolean;
+  size?: number;
 }
 
 interface ParsedPiece {
   type: PieceSymbol;
   color: Color;
+}
+
+const DEFAULT_ARROW_COLOR = 'rgba(111,163,58,0.85)';
+
+function getVisualCoords(square: Square, orientation: 'w' | 'b') {
+  const { col, row } = squareToCoords(square);
+  if (orientation === 'w') {
+    return { visCol: col, visRow: row };
+  }
+  return { visCol: 7 - col, visRow: 7 - row };
 }
 
 const ChessBoardComponent: React.FC<ChessBoardProps> = ({
@@ -41,20 +70,28 @@ const ChessBoardComponent: React.FC<ChessBoardProps> = ({
   inCheckSquare,
   onSquarePress,
   orientation = 'w',
+  arrows,
+  squareBadge = null,
+  interactive = true,
+  size,
 }) => {
   const { width } = useWindowDimensions();
 
   // Width of outer coordinate margins (Numbers on Left, Letters on Bottom)
   const gutterSize = 20;
 
-  // Responsive board sizing: max 400px, fitting phone width with padding
+  // Responsive board sizing (or explicit override via size prop)
   const containerSize = useMemo(() => {
+    if (typeof size === 'number' && size > 0) {
+      return Math.max(84, size);
+    }
     const horizontalPadding = 24;
-    const available = width - horizontalPadding;
+    const safeWidth = width > 0 ? width : 360;
+    const available = Math.max(120, safeWidth - horizontalPadding);
     return Math.min(available, 400);
-  }, [width]);
+  }, [width, size]);
 
-  const gridSize = containerSize - gutterSize;
+  const gridSize = Math.max(64, containerSize - gutterSize);
   const tileSize = gridSize / 8;
 
   // Parse FEN string into square lookup
@@ -113,8 +150,8 @@ const ChessBoardComponent: React.FC<ChessBoardProps> = ({
                   const piece = boardMap.get(square);
                   const isLight = isSquareLight(cIdx, rIdx);
 
-                  const isSelected = selectedSquare === square;
-                  const isPossibleMove = possibleMoves.includes(square);
+                  const isSelected = interactive && selectedSquare === square;
+                  const isPossibleMove = interactive && possibleMoves.includes(square);
                   const isLastMoveFrom = lastMove?.from === square;
                   const isLastMoveTo = lastMove?.to === square;
                   const isInCheck = inCheckSquare === square;
@@ -134,15 +171,21 @@ const ChessBoardComponent: React.FC<ChessBoardProps> = ({
                   return (
                     <Pressable
                       key={square}
+                      disabled={!interactive}
                       style={[
                         styles.tile,
                         {
                           width: tileSize,
                           height: tileSize,
                           backgroundColor: tileBg,
+                          cursor: (interactive ? 'pointer' : 'default') as any,
                         },
                       ]}
-                      onPress={() => onSquarePress(square)}
+                      onPress={() => {
+                        if (interactive) {
+                          onSquarePress(square);
+                        }
+                      }}
                     >
                       {/* Piece */}
                       {piece && (
@@ -188,6 +231,90 @@ const ChessBoardComponent: React.FC<ChessBoardProps> = ({
               </View>
             );
           })}
+
+          {/* Optional SVG Arrows overlay above pieces */}
+          {arrows && arrows.length > 0 && gridSize > 0 ? (
+            <View pointerEvents="none" style={styles.arrowOverlay}>
+              <Svg width={gridSize} height={gridSize}>
+                {arrows.map((arrow, idx) => {
+                  const fromCoords = getVisualCoords(arrow.from, orientation);
+                  const toCoords = getVisualCoords(arrow.to, orientation);
+                  if (
+                    fromCoords.visCol < 0 ||
+                    fromCoords.visRow < 0 ||
+                    toCoords.visCol < 0 ||
+                    toCoords.visRow < 0
+                  ) {
+                    return null;
+                  }
+
+                  const x1 = (fromCoords.visCol + 0.5) * tileSize;
+                  const y1 = (fromCoords.visRow + 0.5) * tileSize;
+                  const x2 = (toCoords.visCol + 0.5) * tileSize;
+                  const y2 = (toCoords.visRow + 0.5) * tileSize;
+
+                  const dx = x2 - x1;
+                  const dy = y2 - y1;
+                  const len = Math.hypot(dx, dy);
+                  if (len < 1) return null;
+
+                  const ux = dx / len;
+                  const uy = dy / len;
+                  const px = -uy;
+                  const py = ux;
+
+                  const strokeWidth = Math.max(2, tileSize * 0.18);
+                  const headLen = tileSize * 0.42;
+                  const headHalfW = tileSize * 0.24;
+
+                  const shaftEndX = x2 - ux * (headLen * 0.75);
+                  const shaftEndY = y2 - uy * (headLen * 0.75);
+                  const baseX = x2 - ux * headLen;
+                  const baseY = y2 - uy * headLen;
+
+                  const color = arrow.color || DEFAULT_ARROW_COLOR;
+                  const points = `${x2},${y2} ${baseX + px * headHalfW},${baseY + py * headHalfW} ${baseX - px * headHalfW},${baseY - py * headHalfW}`;
+
+                  return (
+                    <React.Fragment key={`arrow-${idx}-${arrow.from}-${arrow.to}`}>
+                      <Line
+                        x1={x1}
+                        y1={y1}
+                        x2={shaftEndX}
+                        y2={shaftEndY}
+                        stroke={color}
+                        strokeWidth={strokeWidth}
+                        strokeLinecap="round"
+                      />
+                      <Polygon points={points} fill={color} />
+                    </React.Fragment>
+                  );
+                })}
+              </Svg>
+            </View>
+          ) : null}
+
+          {/* Optional Move Label Badge on destination square corner */}
+          {squareBadge && tileSize > 0 ? (() => {
+            const { visCol, visRow } = getVisualCoords(squareBadge.square, orientation);
+            if (visCol < 0 || visRow < 0) return null;
+            const badgeSizeKey = tileSize < 38 ? 'sm' : 'md';
+            const badgePx = badgeSizeKey === 'sm' ? 16 : 22;
+            const top = visRow * tileSize + 1;
+            const left = (visCol + 1) * tileSize - badgePx - 1;
+            return (
+              <View
+                pointerEvents="none"
+                style={[styles.squareBadgeOverlay, { top, left }]}
+              >
+                <MoveLabelBadge
+                  label={squareBadge.label}
+                  size={badgeSizeKey}
+                  withBorder
+                />
+              </View>
+            );
+          })() : null}
         </View>
       </View>
 
@@ -225,6 +352,35 @@ function areLastMovesEqual(a: LastMove | null, b: LastMove | null): boolean {
   return a.from === b.from && a.to === b.to;
 }
 
+function areArrowsEqual(
+  a?: ChessBoardArrow[],
+  b?: ChessBoardArrow[]
+): boolean {
+  if (a === b) return true;
+  const arrA = a ?? [];
+  const arrB = b ?? [];
+  if (arrA.length !== arrB.length) return false;
+  for (let i = 0; i < arrA.length; i++) {
+    if (
+      arrA[i].from !== arrB[i].from ||
+      arrA[i].to !== arrB[i].to ||
+      arrA[i].color !== arrB[i].color
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areSquareBadgesEqual(
+  a?: ChessBoardSquareBadge | null,
+  b?: ChessBoardSquareBadge | null
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.square === b.square && a.label === b.label;
+}
+
 // Lichess-grade memoization: Board never re-renders during clock ticks!
 export const ChessBoard = memo<ChessBoardProps>(ChessBoardComponent, (prev, next) => {
   return (
@@ -233,8 +389,12 @@ export const ChessBoard = memo<ChessBoardProps>(ChessBoardComponent, (prev, next
     prev.inCheckSquare === next.inCheckSquare &&
     prev.orientation === next.orientation &&
     prev.onSquarePress === next.onSquarePress &&
+    (prev.interactive ?? true) === (next.interactive ?? true) &&
+    prev.size === next.size &&
     areLastMovesEqual(prev.lastMove, next.lastMove) &&
-    arePossibleMovesEqual(prev.possibleMoves, next.possibleMoves)
+    arePossibleMovesEqual(prev.possibleMoves, next.possibleMoves) &&
+    areArrowsEqual(prev.arrows, next.arrows) &&
+    areSquareBadgesEqual(prev.squareBadge, next.squareBadge)
   );
 });
 
@@ -283,6 +443,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1.5,
     borderColor: '#607255',
+    position: 'relative',
+  },
+  arrowOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10,
+  },
+  squareBadgeOverlay: {
+    position: 'absolute',
+    zIndex: 20,
   },
   boardRow: {
     flexDirection: 'row',

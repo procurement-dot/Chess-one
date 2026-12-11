@@ -247,3 +247,65 @@ export async function exchangeGoogleTokenWithBackend(
     clearTimeout(timeoutId);
   }
 }
+
+async function postAuthCredentials(
+  path: string,
+  payload: Record<string, string>
+): Promise<BackendAuthResult> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const json = await response.json().catch(() => null);
+    if (!response.ok) {
+      const firstDetail = json?.error?.details?.[0]?.message;
+      const message =
+        firstDetail ||
+        json?.error?.message ||
+        `Authentication request failed (${response.status}).`;
+      throw new Error(message);
+    }
+
+    if (!json?.success) {
+      throw new Error(json?.error?.message || 'Unable to complete authentication.');
+    }
+
+    const token = json.token || json.data?.token;
+    const user = json.user || json.data?.user;
+
+    if (!token || !user) {
+      throw new Error('Backend response is missing the session token or user profile.');
+    }
+
+    return { token, user };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error('Authentication request timed out. Please try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export function registerOrganizerAccount(params: {
+  name: string;
+  email: string;
+  password: string;
+}): Promise<BackendAuthResult> {
+  return postAuthCredentials('/api/auth/organizer/register', params);
+}
+
+export function loginWithOrganizerPassword(params: {
+  email: string;
+  password: string;
+}): Promise<BackendAuthResult> {
+  return postAuthCredentials('/api/auth/login', params);
+}

@@ -34,7 +34,7 @@ const QUICK_CHATS = [
 
 const AI_RESPONSES = [
   'Good luck! May the best player win! ♟️',
-  'Thanks! Let’s see what you’ve got! 🤖',
+  'Thanks! Let’s see what you’ve got!',
   'Interesting move! I am calculating... 🧠',
   'Nice game! Enjoying this match! ⚡',
   'Well played! Keep your guard up! 🛡️',

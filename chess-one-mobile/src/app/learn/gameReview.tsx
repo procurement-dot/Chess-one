@@ -55,7 +55,7 @@ export default function GameReviewScreen() {
 
   return (
     <View style={styles.container}>
-      <AppHeader title="Game Review" showBack />
+      <AppHeader title="Game Review Lesson" showBack />
 
       <ScrollView contentContainerStyle={styles.content}>
         {/* Game Title & Principle Card */}

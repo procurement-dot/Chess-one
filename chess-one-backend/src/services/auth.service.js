@@ -1,8 +1,47 @@
 const prisma = require("../config/database");
 const { verifyGoogleIdToken } = require("./google-auth.service");
 const { generateToken } = require("../utils/jwt");
+const { hashPassword, verifyPassword } = require("../utils/password");
 const { AppError } = require("../middleware/error.middleware");
 const userStore = require("../store/user.store");
+
+// Private offline credential stores used only when Postgres is unreachable in dev
+const offlineCredentials = new Map(); // normalizedEmail -> organizer record
+const offlineGoogleUsers = new Map(); // normalizedEmail -> google student record
+let nextOfflineUserId = 20000;
+let nextOfflineGoogleId = 30000;
+
+function isDbUnavailableError(err) {
+  if (!err) return false;
+  const msg = String(err.message || "");
+  const driverMsg = String(err.meta?.driverAdapterError?.message || "");
+  return (
+    err.name === "PrismaClientInitializationError" ||
+    err.code === "P1001" ||
+    err.code === "P2022" ||
+    err.code === "ECONNREFUSED" ||
+    err.code === "ENOTFOUND" ||
+    err.code === "ETIMEDOUT" ||
+    err.code === "XX000" ||
+    msg.includes("Can't reach database server") ||
+    msg.includes("tenant/user") ||
+    driverMsg.includes("tenant/user") ||
+    driverMsg.includes("DatabaseNotReachable")
+  );
+}
+
+function sanitizeAuthUser(user) {
+  return {
+    id: parseInt(user.id, 10),
+    name: user.name,
+    email: user.email,
+    avatarUrl: user.avatarUrl || null,
+    role: user.role || "STUDENT",
+    rating: user.rating ?? 1200,
+    gamesPlayed: user.gamesPlayed ?? 0,
+    onboardingDone: user.onboardingDone ?? true,
+  };
+}
 
 class AuthService {
   /**
@@ -95,19 +134,22 @@ class AuthService {
       }
     } catch (dbErr) {
       console.warn("[Auth] Database operation failed during Google authentication, falling back to session store:", dbErr.message);
-      let memUser = email ? userStore.getUserByEmail(email) : null;
+      const normalizedEmail = email ? String(email).trim().toLowerCase() : null;
+      let memUser = normalizedEmail ? offlineGoogleUsers.get(normalizedEmail) : null;
       if (!memUser) {
-        const pseudoId = Math.floor(1000 + Math.random() * 9000);
         memUser = {
-          id: pseudoId,
+          id: nextOfflineGoogleId++,
           name: effectiveName || (email ? email.split("@")[0] : "Chess Player"),
-          email,
+          email: normalizedEmail || email,
           googleId,
           avatarUrl: effectiveAvatar,
           role: "STUDENT",
           rating: 1200,
           onboardingDone: true,
         };
+        if (normalizedEmail) {
+          offlineGoogleUsers.set(normalizedEmail, memUser);
+        }
       }
       user = memUser;
     }
@@ -190,6 +232,117 @@ class AuthService {
     }
 
     throw new AppError("USER_NOT_FOUND", "Authenticated user not found", 404);
+  }
+
+  /**
+   * Register a new Organizer account with email and hashed password
+   */
+  async registerOrganizer({ name, email, password }) {
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const cleanName = String(name || "").trim();
+    const passwordHash = hashPassword(password);
+
+    let user = null;
+    try {
+      const existing = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+      if (existing) {
+        throw new AppError(
+          "EMAIL_ALREADY_EXISTS",
+          "An account with this email already exists",
+          409
+        );
+      }
+
+      user = await prisma.user.create({
+        data: {
+          name: cleanName,
+          email: normalizedEmail,
+          passwordHash,
+          role: "ORGANISER",
+          onboardingDone: true,
+        },
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      if (err.code === "P2002") {
+        throw new AppError(
+          "EMAIL_ALREADY_EXISTS",
+          "An account with this email already exists",
+          409
+        );
+      }
+      if (!isDbUnavailableError(err)) {
+        throw err;
+      }
+
+      if (offlineCredentials.has(normalizedEmail)) {
+        throw new AppError(
+          "EMAIL_ALREADY_EXISTS",
+          "An account with this email already exists",
+          409
+        );
+      }
+      const newId = nextOfflineUserId++;
+      user = {
+        id: newId,
+        name: cleanName,
+        email: normalizedEmail,
+        avatarUrl: null,
+        role: "ORGANISER",
+        rating: 1200,
+        gamesPlayed: 0,
+        onboardingDone: true,
+        passwordHash,
+      };
+      offlineCredentials.set(normalizedEmail, user);
+    }
+
+    const safeUser = sanitizeAuthUser(user);
+    userStore.upsertUser(safeUser);
+    const token = generateToken(safeUser);
+
+    return {
+      token,
+      user: safeUser,
+    };
+  }
+
+  /**
+   * Authenticate an existing account with email and password
+   */
+  async loginWithPassword({ email, password }) {
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+
+    let user = null;
+    try {
+      user = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+    } catch (err) {
+      if (!isDbUnavailableError(err)) {
+        throw err;
+      }
+      user = offlineCredentials.get(normalizedEmail) || null;
+    }
+
+    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      throw new AppError(
+        "INVALID_CREDENTIALS",
+        "Invalid email or password",
+        401
+      );
+    }
+
+    const safeUser = sanitizeAuthUser(user);
+    userStore.upsertUser(safeUser);
+    const token = generateToken(safeUser);
+
+    return {
+      token,
+      user: safeUser,
+    };
   }
 }
 

@@ -2,6 +2,10 @@ const gameService = require("../services/game.service");
 const moveService = require("../services/move.service");
 const aiReviewService = require("../services/ai-review.service");
 const stockfishService = require("../services/stockfish.service");
+const gameReviewService = require("../services/review/game-review.service");
+const { MAX_ACTIVE_REVIEWS_PER_USER } = require("../services/review/review-config");
+const { AppError } = require("../middleware/error.middleware");
+const prisma = require("../config/database");
 const { Chess } = require("chess.js");
 const { success, error } = require("../utils/response");
 
@@ -205,9 +209,12 @@ class GameController {
 
   async getAiReview(req, res, next) {
     try {
+      console.warn(
+        `[Deprecated] /ai-review called by user ${req.user?.id ?? "unknown"}; use /review`
+      );
+      res.setHeader("Deprecation", "true");
       const { gameId } = req.params;
-      const { moves } = req.body || {};
-      const review = await aiReviewService.analyzeGame(gameId, moves);
+      const review = await aiReviewService.analyzeGame(gameId, req.user);
       return success(res, { review });
     } catch (err) {
       next(err);
@@ -302,6 +309,114 @@ class GameController {
           san: move.san,
         },
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * POST /api/games/:gameId/review
+   * Request full game review analysis
+   */
+  async requestReview(req, res, next) {
+    try {
+      const { gameId } = req.params;
+      const user = req.user;
+
+      // Abuse guard: Limit active reviews per user (PENDING/RUNNING)
+      const isAdmin = user && (user.role === "ADMIN" || user.activeRole === "ADMIN");
+      if (!isAdmin) {
+        let activeCount = 0;
+        let dbAvailable = true;
+        try {
+          activeCount = await prisma.gameReview.count({
+            where: {
+              requestedById: user.id,
+              status: { in: ["PENDING", "RUNNING"] },
+            },
+          });
+        } catch {
+          dbAvailable = false;
+          activeCount = gameReviewService._countActiveInMemoryForUser(user.id);
+        }
+
+        if (activeCount >= MAX_ACTIVE_REVIEWS_PER_USER) {
+          // Check if this game already has an existing review row
+          const rawStr = String(gameId ?? "").trim();
+          const parsedNum = /^\d+$/.test(rawStr) ? parseInt(rawStr, 10) : NaN;
+          let resolvedId =
+            Number.isInteger(parsedNum) && parsedNum > 0 && parsedNum <= 2147483647
+              ? parsedNum
+              : null;
+
+          if (dbAvailable) {
+            if (!resolvedId) {
+              const g = await prisma.game.findFirst({
+                where: { gameCode: rawStr.toUpperCase() },
+                select: { id: true },
+              });
+              if (g) resolvedId = g.id;
+            }
+            const existingReview = resolvedId
+              ? await prisma.gameReview.findUnique({
+                  where: { gameId: resolvedId },
+                  select: { id: true },
+                })
+              : null;
+
+            if (!existingReview) {
+              throw new AppError(
+                "TOO_MANY_REVIEWS",
+                "Please wait for your current reviews to finish",
+                429
+              );
+            }
+          } else {
+            const existingMem = resolvedId
+              ? gameReviewService._inMemoryReviews.has(resolvedId)
+              : false;
+            if (!existingMem) {
+              throw new AppError(
+                "TOO_MANY_REVIEWS",
+                "Please wait for your current reviews to finish",
+                429
+              );
+            }
+          }
+        }
+      }
+
+      const result = await gameReviewService.requestReview(gameId, user);
+
+      let statusCode = 200;
+      if (result.status === "PENDING" || result.status === "RUNNING") {
+        statusCode = 202;
+      }
+
+      return success(res, { ...result, data: result }, statusCode);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * GET /api/games/:gameId/review
+   * Get review status or completed review payload
+   */
+  async getReview(req, res, next) {
+    try {
+      const { gameId } = req.params;
+      const user = req.user;
+
+      const result = await gameReviewService.getReview(gameId, user);
+
+      if (result.status === "DONE") {
+        res.setHeader("Cache-Control", "private, max-age=60");
+      } else {
+        res.setHeader("Cache-Control", "no-store");
+      }
+
+      return success(res, { ...result, data: result }, 200);
     } catch (err) {
       next(err);
     }

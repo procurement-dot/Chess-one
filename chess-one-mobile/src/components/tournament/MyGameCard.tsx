@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { COLORS, SIZES, SHADOWS } from '../../constants/chessone-theme';
 import type { MyGame } from '../../types/tournament.types';
+import { ReviewGameButton } from '../review';
 
 interface MyGameCardProps {
   myGame: MyGame | null;
@@ -63,6 +64,15 @@ export function MyGameCard({ myGame, onGoToGame }: MyGameCardProps) {
             </Text>
           </View>
         </View>
+        {myGame.gameStatus === 'COMPLETED' && (
+          <View style={styles.reviewActionRow}>
+            <ReviewGameButton
+              gameId={myGame.gameId}
+              gameStatus={myGame.gameStatus}
+              variant="compact"
+            />
+          </View>
+        )}
       </View>
     );
   }
@@ -193,5 +203,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: COLORS.white,
+  },
+  reviewActionRow: {
+    marginTop: 12,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
   },
 });
