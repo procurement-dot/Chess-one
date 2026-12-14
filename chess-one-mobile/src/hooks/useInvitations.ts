@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { gameService } from '../services/game.service';
 import { GameInvitation, Game } from '../types/game.types';
 import { useAuthStore } from '../store/authStore';
@@ -11,43 +11,80 @@ export function useInvitations(enabled: boolean = true) {
   const [isLoading, setIsLoading] = useState(false);
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const nextPollAllowedAtRef = useRef<number>(0);
 
-  const fetchInvitations = useCallback(async () => {
-    if (!isAuthorized) return;
-    try {
-      setIsLoading(true);
-      setError(null);
-      const data = await gameService.getInvitations();
-      setInvitations(data || []);
-    } catch (err: any) {
-      if (err.response?.status === 401) {
-        setInvitations([]);
-      } else {
-        setError(err.userFriendlyMessage || err.message || 'Failed to load invitations');
+  const fetchInvitations = useCallback(
+    async (isBackgroundPoll: boolean = false) => {
+      if (!isAuthorized) return;
+      if (isBackgroundPoll && Date.now() < nextPollAllowedAtRef.current) return;
+
+      try {
+        if (!isBackgroundPoll) setIsLoading(true);
+        const data = await gameService.getInvitations();
+        setInvitations(data || []);
+        setError(null);
+        nextPollAllowedAtRef.current = 0;
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (status === 401) {
+          setInvitations([]);
+        } else {
+          if (status === 503 || !err?.response) {
+            nextPollAllowedAtRef.current = Date.now() + 30000;
+          }
+          setError(err.userFriendlyMessage || err.message || 'Failed to load invitations');
+        }
+      } finally {
+        if (!isBackgroundPoll) setIsLoading(false);
       }
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAuthorized]);
+    },
+    [isAuthorized]
+  );
 
   useEffect(() => {
     if (!isAuthorized) {
-      setInvitations([]);
       return;
     }
 
-    fetchInvitations();
+    let cancelled = false;
+    const poll = () => {
+      if (Date.now() < nextPollAllowedAtRef.current) return;
+      gameService
+        .getInvitations()
+        .then((data) => {
+          if (cancelled) return;
+          setInvitations(data || []);
+          setError(null);
+          nextPollAllowedAtRef.current = 0;
+        })
+        .catch((err: any) => {
+          if (cancelled) return;
+          const status = err?.response?.status;
+          if (status === 401) {
+            setInvitations([]);
+          } else {
+            if (status === 503 || !err?.response) {
+              nextPollAllowedAtRef.current = Date.now() + 30000;
+            }
+            setError(err.userFriendlyMessage || err.message || 'Failed to load invitations');
+          }
+        });
+    };
 
-    // Periodic refresh every 10s
-    const interval = setInterval(fetchInvitations, 10000);
-    return () => clearInterval(interval);
-  }, [isAuthorized, fetchInvitations]);
+    poll();
+
+    // Periodic refresh every 10s (with automatic 30s backoff on 503/network errors)
+    const interval = setInterval(poll, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isAuthorized]);
 
   const accept = async (invitationId: number): Promise<Game | null> => {
     setProcessingId(invitationId);
     try {
       const game = await gameService.acceptInvitation(invitationId);
-      // Remove accepted invite from list immediately
       setInvitations((prev) => prev.filter((inv) => inv.id !== invitationId));
       return game;
     } catch (err: any) {
@@ -72,13 +109,15 @@ export function useInvitations(enabled: boolean = true) {
     }
   };
 
+  const visibleInvitations = isAuthorized ? invitations : [];
+
   return {
-    invitations,
-    pendingCount: invitations.length,
-    isLoading,
+    invitations: visibleInvitations,
+    pendingCount: visibleInvitations.length,
+    isLoading: isAuthorized ? isLoading : false,
     processingId,
-    error,
-    refresh: fetchInvitations,
+    error: isAuthorized ? error : null,
+    refresh: () => fetchInvitations(false),
     accept,
     decline,
     acceptInvitation: accept,

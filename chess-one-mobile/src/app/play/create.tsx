@@ -198,7 +198,7 @@ export default function CreateMatchScreen() {
     }
   };
 
-  // Handle Create Room (Get 6-digit Code)
+  // Handle Create Room (Get 6-digit Code) or Start Match vs Computer
   const handleCreate = async () => {
     // Check authentication
     let token = authStore.getState().chessOneToken;
@@ -223,16 +223,86 @@ export default function CreateMatchScreen() {
 
     setIsSubmitting(true);
     try {
-      const response = await gameService.createGame({
+      let gameId: number;
+      let gameCode: string;
+      let playerColor: ColorPreference = selectedColor;
+
+      try {
+        const response = await gameService.createGame({
+          gameType,
+          timeControl,
+          colorPreference: selectedColor,
+          aiDifficulty: gameType === 'PLAYER_VS_AI' ? aiDifficulty : undefined,
+        });
+        gameId = Number(response.gameId);
+        gameCode = response.gameCode;
+        if (response.playerColor) {
+          playerColor = response.playerColor as ColorPreference;
+        }
+      } catch (err) {
+        if (gameType === 'PLAYER_VS_AI') {
+          // Safe 32-bit integer fallback for offline AI games
+          console.warn('[CreateMatch] Backend unavailable for AI match, starting local session:', err);
+          gameId = Math.floor(10000 + Math.random() * 89999);
+          gameCode = 'AI-' + Math.floor(1000 + Math.random() * 9000);
+          if (playerColor === 'RANDOM') {
+            playerColor = Math.random() < 0.5 ? 'WHITE' : 'BLACK';
+          }
+        } else {
+          throw err;
+        }
+      }
+
+      // Calculate initial clocks from time control (e.g. "5+0" -> 300,000 ms)
+      const parts = timeControl.split('+');
+      const mins = parseInt(parts[0], 10) || 5;
+      const secs = parseInt(parts[1], 10) || 0;
+      const initialTimeMs = (mins * 60 + secs) * 1000;
+
+      const isUserWhite = playerColor === 'WHITE';
+      const currentUser = authStore.getState().user || user;
+      const currentUserId = currentUser?.id ? Number(currentUser.id) : 1;
+
+      const compRating =
+        aiDifficulty === 'EASY' ? 800 : aiDifficulty === 'MEDIUM' ? 1400 : 2000;
+      const compPlayer = {
+        id: -1,
+        name: `Computer (${aiDifficulty === 'EASY' ? 'Easy' : aiDifficulty === 'MEDIUM' ? 'Medium' : 'Hard'})`,
+        rating: compRating,
+      };
+
+      const whitePlayer = isUserWhite ? currentUser : (gameType === 'PLAYER_VS_AI' ? compPlayer : null);
+      const blackPlayer = !isUserWhite ? currentUser : (gameType === 'PLAYER_VS_AI' ? compPlayer : null);
+
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        window.sessionStorage.setItem(`chess_game_color_${gameId}`, playerColor);
+        window.sessionStorage.setItem(`chess_game_type_${gameId}`, gameType);
+        if (gameType === 'PLAYER_VS_AI') {
+          window.sessionStorage.setItem(`chess_game_diff_${gameId}`, aiDifficulty);
+        }
+      }
+
+      // Pre-seed the store so the board and clocks appear INSTANTLY with zero loading delay
+      gameStore.setGame({
+        id: gameId,
+        gameId,
+        gameCode,
         gameType,
+        status: 'ACTIVE',
+        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+        currentTurn: 'WHITE',
+        whiteTimeMs: initialTimeMs,
+        blackTimeMs: initialTimeMs,
         timeControl,
-        colorPreference: selectedColor,
         aiDifficulty: gameType === 'PLAYER_VS_AI' ? aiDifficulty : undefined,
-      });
+        whitePlayerId: isUserWhite ? currentUserId : null,
+        blackPlayerId: !isUserWhite ? currentUserId : null,
+        whitePlayer,
+        blackPlayer,
+        moves: [],
+      } as any);
 
-      const gameId = response.gameId;
-
-      if (gameType === 'PLAYER_VS_AI' || response.status === 'ACTIVE') {
+      if (gameType === 'PLAYER_VS_AI') {
         router.replace(`/game/${gameId}` as any);
       } else {
         router.replace(`/play/waiting/${gameId}` as any);
@@ -268,7 +338,7 @@ export default function CreateMatchScreen() {
             onPress={() => setGameType('PLAYER_VS_AI')}
           >
             <Text style={[styles.segmentText, gameType === 'PLAYER_VS_AI' && styles.segmentTextActive]}>
-              🤖 Computer
+              Computer
             </Text>
           </TouchableOpacity>
 
@@ -278,7 +348,7 @@ export default function CreateMatchScreen() {
             onPress={() => setGameType('PLAYER_VS_PLAYER')}
           >
             <Text style={[styles.segmentText, gameType === 'PLAYER_VS_PLAYER' && styles.segmentTextActive]}>
-              ⚔️ Multiplayer
+              Multiplayer
             </Text>
           </TouchableOpacity>
         </View>

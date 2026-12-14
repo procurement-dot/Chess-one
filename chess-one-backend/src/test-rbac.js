@@ -276,6 +276,101 @@ async function runRbacTests() {
       `status=${res12.status}, code=${res12.data?.error?.code}`
     );
 
+    // 13 (Criterion 2): STUDENT + header x-user-role: ORGANISER -> POST /api/tournaments -> 403 FORBIDDEN
+    const validTournamentBody = {
+      name: "Winter Chess Championship",
+      format: "ROUND_ROBIN",
+      timeControl: "5+0",
+      maxPlayers: 8,
+      startsAt: new Date(Date.now() + 3600000).toISOString(),
+      isRated: true,
+    };
+    const res13 = await makeRequest(baseUrl, "/api/tournaments", {
+      method: "POST",
+      headers: { ...student1.authHeader, "x-user-role": "ORGANISER" },
+      body: validTournamentBody,
+    });
+    check(
+      13,
+      "student1",
+      "POST /api/tournaments (with x-user-role)",
+      "403",
+      res13.status === 403 && isStandardForbidden(res13.data),
+      `status=${res13.status}, code=${res13.data?.error?.code}`
+    );
+
+    // 14 (Criterion 3): ORGANISER -> POST /api/tournaments -> 201 Created
+    const res14 = await makeRequest(baseUrl, "/api/tournaments", {
+      method: "POST",
+      headers: organiser.authHeader,
+      body: {
+        name: "Organiser Open Blitz",
+        format: "ROUND_ROBIN",
+        timeControl: "5+0",
+        maxPlayers: 8,
+        startsAt: new Date(Date.now() + 3600000).toISOString(),
+        isRated: true,
+      },
+    });
+    const createdTournamentId =
+      res14.data?.tournament?.id || res14.data?.data?.id || res14.data?.id;
+    check(
+      14,
+      "organiser",
+      "POST /api/tournaments",
+      "201",
+      res14.status === 201 && Boolean(createdTournamentId),
+      `status=${res14.status}, id=${createdTournamentId}`
+    );
+
+    // 15 (Criterion 4): ADMIN can PATCH tournament created by another organiser -> 200
+    if (createdTournamentId) {
+      const res15 = await makeRequest(baseUrl, `/api/tournaments/${createdTournamentId}`, {
+        method: "PATCH",
+        headers: admin.authHeader,
+        body: { name: "Admin Renamed Championship" },
+      });
+      check(
+        15,
+        "admin",
+        `PATCH /api/tournaments/${createdTournamentId} (other)`,
+        "200",
+        res15.status === 200 && (res15.data?.tournament?.name === "Admin Renamed Championship" || res15.data?.data?.name === "Admin Renamed Championship" || res15.ok),
+        `status=${res15.status}, ok=${res15.ok}`
+      );
+    }
+
+    // 16 (Criterion 5): PARENT calling POST /api/tournaments/:id/join -> 403
+    if (createdTournamentId) {
+      const res16 = await makeRequest(baseUrl, `/api/tournaments/${createdTournamentId}/join`, {
+        method: "POST",
+        headers: parent.authHeader,
+      });
+      check(
+        16,
+        "parent",
+        `POST /api/tournaments/${createdTournamentId}/join`,
+        "403",
+        res16.status === 403 && isStandardForbidden(res16.data),
+        `status=${res16.status}, code=${res16.data?.error?.code}`
+      );
+    }
+
+    // 17 (Criterion 6): A valid JWT for a user ID that does not exist in DB -> 401 on requireAuth
+    const { generateToken } = require("./utils/jwt");
+    const ghostToken = generateToken({ id: 99999999, userId: 99999999, email: "ghost@chessone.local", role: "STUDENT" });
+    const res17 = await makeRequest(baseUrl, "/api/rbac-test/whoami", {
+      headers: { Authorization: `Bearer ${ghostToken}` },
+    });
+    check(
+      17,
+      "ghostUser",
+      "GET /api/rbac-test/whoami (nonexistent DB)",
+      "401",
+      res17.status === 401 && res17.data?.error?.code === "UNAUTHORIZED",
+      `status=${res17.status}, code=${res17.data?.error?.code}`
+    );
+
     console.log("---------------------------------------------------------------------------------------------------------\n");
 
     // Bonus check: NODE_ENV=production returns 404 for /api/rbac-test/*

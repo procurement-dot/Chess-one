@@ -188,7 +188,7 @@ export default function PlacementScreen() {
     } else if (reason === 'checkmate_loss') {
       won = false;
       accuracy = 45;
-      headline = '⚔️ Checkmate by Coach One';
+      headline = 'Checkmate by Coach One';
       coachVerdict = 'Sharp match! Your King got caught in a tactical net. Valuable defensive lesson recorded.';
     } else if (reason === 'timeout') {
       won = mat.diff >= 0;
@@ -240,7 +240,7 @@ export default function PlacementScreen() {
 
         // Dynamic Coach feedback
         if (chess.inCheck()) {
-          setFeedback('⚔️ Check delivered! Black King is under pressure.');
+          setFeedback('Check delivered! Black King is under pressure.');
         } else if (result.captured) {
           setFeedback(`⚡ Sharp capture! You captured a ${result.captured.toUpperCase()}.`);
         } else {

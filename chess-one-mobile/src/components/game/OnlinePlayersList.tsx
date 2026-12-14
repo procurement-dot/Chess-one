@@ -127,7 +127,7 @@ export const OnlinePlayersList: React.FC<OnlinePlayersListProps> = ({
                   {isThisInviting ? (
                     <ActivityIndicator size="small" color="COLORS.textHeading" />
                   ) : (
-                    <Text style={styles.inviteBtnText}>⚔️ Invite</Text>
+                    <Text style={styles.inviteBtnText}>Invite</Text>
                   )}
                 </TouchableOpacity>
               </View>

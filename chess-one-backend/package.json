@@ -16,6 +16,7 @@
     "test:pairing": "node src/test-pairing.js",
     "test:tournament-start": "node src/test-tournament-start.js",
     "test:stockfish": "node src/test-stockfish.js",
+    "test:review": "node src/scripts/run-review-tests.js",
     "test": "node src/test-live-match.js && node src/test-auth-and-games.js"
   },
   "keywords": [],

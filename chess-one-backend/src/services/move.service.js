@@ -137,6 +137,7 @@ class MoveService {
       }
 
       const ratingResult = await applyRating(game.id).catch(() => null);
+      require("./review/game-review.service").enqueueAutoReview(game.id);
 
       emitToGame(game.id, "game:finished", {
         gameId: game.id,
@@ -302,6 +303,7 @@ class MoveService {
     // If game ended, broadcast finished event
     if (gameStatus === "COMPLETED") {
       const ratingResult = await applyRating(updatedGame.id).catch(() => null);
+      require("./review/game-review.service").enqueueAutoReview(updatedGame.id);
 
       emitToGame(updatedGame.id, "game:finished", {
         gameId: updatedGame.id,

@@ -1,6 +1,29 @@
 const prisma = require("../config/database");
 const { verifyToken, generateToken } = require("../utils/jwt");
 
+function resolveOfflineDevUser(decoded, userStore) {
+  if (process.env.NODE_ENV === "production") return null;
+  const parsedId = parseInt(decoded?.userId || decoded?.id, 10);
+  if (isNaN(parsedId)) return null;
+
+  let fallback = userStore.getUser(parsedId);
+  if (!fallback && decoded.email) {
+    fallback = userStore.getUserByEmail(decoded.email);
+  }
+  if (!fallback) {
+    fallback = {
+      id: parsedId,
+      name: decoded.name || (decoded.email ? decoded.email.split("@")[0] : `Player ${parsedId}`),
+      email: decoded.email || `player${parsedId}@chessone.local`,
+      avatarUrl: decoded.avatarUrl || null,
+      role: decoded.role || "STUDENT",
+      rating: decoded.rating || 1200,
+    };
+  }
+  userStore.upsertUser(fallback);
+  return fallback;
+}
+
 /**
  * Authoritative user authentication middleware
  * Requires a valid ChessOne JWT in the Authorization header:
@@ -68,7 +91,7 @@ async function requireAuth(req, res, next) {
       });
     }
 
-    // Verify user exists in database or in memory store
+    // Verify user exists in database
     let user = null;
     const userStore = require("../store/user.store");
 
@@ -84,31 +107,18 @@ async function requireAuth(req, res, next) {
           rating: true,
         },
       });
-      if (user) {
-        userStore.upsertUser(user);
-      }
     } catch (dbErr) {
-      console.warn("[AuthMiddleware] Database query failed (fallback to userStore/token):", dbErr.message);
-    }
-
-    if (!user) {
-      user = userStore.getUser(parseInt(userId, 10));
-      if (!user && decoded.email) {
-        user = userStore.getUserByEmail(decoded.email);
+      console.warn("[AuthMiddleware] Database query failed:", dbErr.message);
+      user = resolveOfflineDevUser(decoded, userStore);
+      if (!user) {
+        return res.status(503).json({
+          success: false,
+          error: {
+            code: "SERVICE_UNAVAILABLE",
+            message: "Database unavailable",
+          },
+        });
       }
-    }
-
-    // If still not in store, reconstruct user from verified signed JWT claims
-    if (!user && (decoded.email || decoded.name || userId)) {
-      user = {
-        id: parseInt(userId, 10),
-        name: decoded.name || (decoded.email ? decoded.email.split("@")[0] : `Player ${userId}`),
-        email: decoded.email || `player${userId}@chessone.local`,
-        avatarUrl: decoded.avatarUrl || null,
-        role: decoded.role || "STUDENT",
-        rating: decoded.rating || 1200,
-      };
-      userStore.upsertUser(user);
     }
 
     if (!user) {
@@ -121,20 +131,12 @@ async function requireAuth(req, res, next) {
       });
     }
 
-    // Support active role header from mobile role-switcher
-    const headerRole = req.headers["x-user-role"] || req.headers["x-role"];
-    let activeRole = user.role;
-    if (headerRole && typeof headerRole === "string") {
-      const upperRole = headerRole.toUpperCase().trim();
-      if (["STUDENT", "COACH", "SCHOOL", "ORGANISER", "PARENT"].includes(upperRole)) {
-        activeRole = upperRole;
-      }
-    }
+    userStore.upsertUser(user);
 
     // Attach verified user to request with integer id
     req.user = {
       ...user,
-      role: activeRole,
+      role: user.role,
       id: parseInt(user.id, 10),
     };
 
@@ -191,50 +193,22 @@ async function optionalAuth(req, res, next) {
           rating: true,
         },
       });
-      if (user) {
-        userStore.upsertUser(user);
-      }
     } catch (dbErr) {
-      // Database query failed, fallback to memory
+      user = resolveOfflineDevUser(decoded, userStore);
     }
 
     if (!user) {
-      user = userStore.getUser(parseInt(userId, 10));
-      if (!user && decoded.email) {
-        user = userStore.getUserByEmail(decoded.email);
-      }
-    }
-
-    if (!user && (decoded.email || decoded.name || userId)) {
-      user = {
-        id: parseInt(userId, 10),
-        name: decoded.name || (decoded.email ? decoded.email.split("@")[0] : `Player ${userId}`),
-        email: decoded.email || `player${userId}@chessone.local`,
-        avatarUrl: decoded.avatarUrl || null,
-        role: decoded.role || "STUDENT",
-        rating: decoded.rating || 1200,
-      };
-      userStore.upsertUser(user);
-    }
-
-    if (user) {
-      const headerRole = req.headers["x-user-role"] || req.headers["x-role"];
-      let activeRole = user.role;
-      if (headerRole && typeof headerRole === "string") {
-        const upperRole = headerRole.toUpperCase().trim();
-        if (["STUDENT", "COACH", "SCHOOL", "ORGANISER", "PARENT"].includes(upperRole)) {
-          activeRole = upperRole;
-        }
-      }
-
-      req.user = {
-        ...user,
-        role: activeRole,
-        id: parseInt(user.id, 10),
-      };
-    } else {
       req.user = null;
+      return next();
     }
+
+    userStore.upsertUser(user);
+
+    req.user = {
+      ...user,
+      role: user.role,
+      id: parseInt(user.id, 10),
+    };
 
     next();
   } catch (error) {

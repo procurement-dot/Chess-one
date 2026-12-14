@@ -1,20 +1,9 @@
 import { useAuthStore } from '../store/authStore';
-import { useRoleStore } from '../features/roles/roleStore';
-import { toBackendRole } from '../utils/role.utils';
 import type { BackendRole } from '../types/auth.types';
 import { Permission, hasPermission } from '../constants/permissions';
 
 export function useRole(): BackendRole | null {
-  const uiRole = useRoleStore();
   const { user } = useAuthStore();
-
-  // If the user has a selected role in the UI role switcher, let it drive the active view role
-  if (uiRole) {
-    if (user?.role === 'ADMIN' && (uiRole === 'Organizer' || uiRole === 'Organiser')) {
-      return 'ADMIN';
-    }
-    return toBackendRole(uiRole);
-  }
   return user?.role ?? null;
 }
 

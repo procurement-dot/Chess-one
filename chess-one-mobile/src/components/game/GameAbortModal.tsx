@@ -74,7 +74,7 @@ export const GameAbortModal: React.FC<GameAbortModalProps> = ({
               activeOpacity={0.85}
               onPress={onNewMatch}
             >
-              <Text style={styles.newMatchBtnText}>⚔️ Play Another Match</Text>
+              <Text style={styles.newMatchBtnText}>Play Another Match</Text>
             </TouchableOpacity>
 
             <TouchableOpacity

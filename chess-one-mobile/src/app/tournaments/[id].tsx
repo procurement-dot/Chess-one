@@ -310,7 +310,7 @@ export default function TournamentDetailsScreen() {
               </View>
             ) : !round?.pairings || round.pairings.length === 0 ? (
               <View style={styles.emptyPairingsCard}>
-                <Text style={styles.emptyPairingsIcon}>⚔️</Text>
+                <Feather name="calendar" size={24} color={COLORS.textBody} />
                 <Text style={styles.emptyPairingsText}>
                   No pairings generated yet for Round {selectedRound}
                 </Text>

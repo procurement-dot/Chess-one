@@ -38,7 +38,7 @@ export const PlayerInfo: React.FC<PlayerInfoProps> = ({
         ) : (
           <View style={[styles.avatarPlaceholder, isWhite ? styles.whiteBadge : styles.blackBadge]}>
             <Text style={[styles.avatarText, isWhite ? styles.whiteBadgeText : styles.blackBadgeText]}>
-              {isAI ? '🤖' : initial}
+              {isAI ? 'AI' : initial}
             </Text>
           </View>
         )}

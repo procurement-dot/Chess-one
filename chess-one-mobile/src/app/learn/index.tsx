@@ -1,22 +1,99 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Platform, ActivityIndicator } from 'react-native';
 import { puzzleService } from '../../services/puzzle.service';
+import { gameService } from '../../services/game.service';
 import { PuzzleItem } from '../../data/learn/puzzlesData';
+import { Game } from '../../types/game.types';
 import { AppHeader } from '../../components/navigation/AppHeader';
 import { AppFooter } from '../../components/navigation/AppFooter';
+import { ReviewGameButton } from '../../components/review';
 import { COLORS, SIZES, FONTS, SHADOWS } from '../../constants/chessone-theme';
 import { useLearnStore, learnStore } from '../../features/learn/learnStore';
+import { useAuthStore } from '../../store/authStore';
 import { LEARN_LEVELS, WEEKLY_QUESTS, BADGES_DATA, CHESS_PUZZLES, getInfinitePuzzles } from '../../data/learn';
 import { Feather } from '@expo/vector-icons';
 import { TacticsAdventureMap } from '../../components/learn/TacticsAdventureMap';
 import { useRouter } from 'expo-router';
 
+function getLastGameSummary(game: Game, currentUserId: number | null) {
+  const isUserBlack =
+    currentUserId !== null && game.blackPlayerId === currentUserId;
+  const isAI = game.gameType === 'PLAYER_VS_AI';
+
+  const opponentName = isUserBlack
+    ? game.whitePlayer?.name || (isAI ? 'AI' : 'Opponent')
+    : isAI
+      ? `AI (${game.aiDifficulty ? game.aiDifficulty.charAt(0) + game.aiDifficulty.slice(1).toLowerCase() : 'Medium'})`
+      : game.blackPlayer?.name || 'Opponent';
+
+  const isDraw =
+    game.result === 'DRAW' ||
+    game.result === 'STALEMATE' ||
+    (game.winnerId === null &&
+      game.result !== 'CHECKMATE' &&
+      game.result !== 'TIMEOUT' &&
+      game.result !== 'RESIGNATION');
+
+  let outcomeLabel: 'Won' | 'Lost' | 'Draw' = 'Draw';
+  if (!isDraw) {
+    if (game.winnerId !== null && game.winnerId !== undefined && currentUserId !== null) {
+      outcomeLabel = game.winnerId === currentUserId ? 'Won' : 'Lost';
+    } else if (game.winnerId === null && isAI) {
+      // In PLAYER_VS_AI games where AI has no user id, AI win has winnerId === null
+      outcomeLabel = 'Lost';
+    } else {
+      outcomeLabel = 'Lost';
+    }
+  }
+
+  const rawDate = game.finishedAt || game.createdAt;
+  const parsedDate = rawDate ? new Date(rawDate) : null;
+  const dateLabel =
+    parsedDate && !Number.isNaN(parsedDate.getTime())
+      ? parsedDate.toLocaleDateString()
+      : '';
+
+  return { opponentName, outcomeLabel, dateLabel };
+}
+
 const CHIPS = ['Level journey', 'Tactics & Puzzles', 'Foundation', 'Developing', 'Advanced', 'Learn by game'];
 
 export default function LearnScreen() {
   const router = useRouter();
+  const { user } = useAuthStore();
   const [activeChip, setActiveChip] = useState(CHIPS[0]);
   const { completedLevels, questProgress, collectedRewards, coachPracticed, gameReviewed, solvedPuzzles, totalXp, tacticalRating = 1000 } = useLearnStore();
+
+  const [lastCompletedGame, setLastCompletedGame] = useState<Game | null>(null);
+  const [lastGameLoading, setLastGameLoading] = useState<boolean>(true);
+  const [lastGameError, setLastGameError] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    async function loadLastGame() {
+      try {
+        setLastGameLoading(true);
+        setLastGameError(false);
+        const res = await gameService.getMyGames({ status: 'COMPLETED', limit: 1 });
+        if (!active) return;
+        const completed = (res?.games ?? []).find((g) => g.status === 'COMPLETED') ?? null;
+        setLastCompletedGame(completed);
+      } catch {
+        if (active) {
+          setLastGameError(true);
+          setLastCompletedGame(null);
+        }
+      } finally {
+        if (active) {
+          setLastGameLoading(false);
+        }
+      }
+    }
+    loadLastGame();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [loadedPuzzles, setLoadedPuzzles] = useState<PuzzleItem[]>(() =>
     getInfinitePuzzles(Math.max(CHESS_PUZZLES.length, (solvedPuzzles?.length || 0) + 15, 25))
@@ -45,7 +122,7 @@ export default function LearnScreen() {
 
   const adaptiveSkillTier = useMemo(() => {
     if (tacticalRating < 800) return '🌱 Foundation';
-    if (tacticalRating < 1100) return '⚔️ Pre-Intermediate';
+    if (tacticalRating < 1100) return 'Pre-Intermediate';
     if (tacticalRating < 1400) return '🛡️ Intermediate';
     if (tacticalRating < 1700) return '⚡ Pre-Advance';
     return '👑 Advance';
@@ -121,6 +198,58 @@ export default function LearnScreen() {
         Alert.alert('Level Locked', msg);
       }
     }
+  };
+
+  const currentUserId = user?.id ? parseInt(String(user.id), 10) : null;
+
+  const renderLastGameReviewCard = () => {
+    const summary = lastCompletedGame
+      ? getLastGameSummary(lastCompletedGame, currentUserId)
+      : null;
+
+    return (
+      <View style={styles.whiteCard}>
+        <Text style={styles.eyebrow}>YOUR MATCH HISTORY</Text>
+        <Text style={styles.taskTitle}>Review your last game</Text>
+
+        {lastGameLoading ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 }}>
+            <ActivityIndicator size="small" color={COLORS.primary} />
+            <Text style={styles.subtitle}>Checking your recent games…</Text>
+          </View>
+        ) : lastGameError ? (
+          <Text style={styles.subtitle}>
+            Could not load your latest game right now. You can still open any finished game from History.
+          </Text>
+        ) : lastCompletedGame && summary ? (
+          <View style={{ gap: 10, marginTop: 4 }}>
+            <Text style={styles.subtitle}>
+              vs. {summary.opponentName} · {summary.outcomeLabel}
+              {summary.dateLabel ? ` · ${summary.dateLabel}` : ''}
+            </Text>
+            <ReviewGameButton
+              gameId={lastCompletedGame.id}
+              gameStatus={lastCompletedGame.status}
+              variant="secondary"
+            />
+          </View>
+        ) : (
+          <View style={{ gap: 10, marginTop: 4 }}>
+            <Text style={styles.subtitle}>
+              Play a game to get your first review
+            </Text>
+            <TouchableOpacity
+              style={styles.reviewLaunchBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Play a game to get your first review"
+              onPress={() => router.push('/play/create' as any)}
+            >
+              <Text style={styles.reviewLaunchText}>Play a Game ›</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
   };
 
   return (
@@ -274,7 +403,7 @@ export default function LearnScreen() {
                 onPress={() => router.push('/learn/practice' as any)}
               >
                 <View style={[styles.quickIconBox, { backgroundColor: '#E4EEDB' }]}>
-                  <Text style={{ fontSize: 20 }}>🤖</Text>
+                  <Feather name="cpu" size={20} color={COLORS.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.quickTitle}>Coach Practice</Text>
@@ -295,6 +424,8 @@ export default function LearnScreen() {
                 </View>
               </TouchableOpacity>
             </View>
+
+            {renderLastGameReviewCard()}
 
             {/* World 1 Banner */}
             <View style={styles.worldSelector}>
@@ -614,7 +745,7 @@ export default function LearnScreen() {
                 {[
                   { id: 'All', label: '🌟 All Tactics' },
                   { id: 'Foundation', label: '🌱 Foundation' },
-                  { id: 'Pre-Intermediate', label: '⚔️ Pre-Inter' },
+                  { id: 'Pre-Intermediate', label: 'Pre-Inter' },
                   { id: 'Intermediate', label: '🛡️ Intermediate' },
                   { id: 'Advance', label: '👑 Advance' },
                 ].map((tier) => {
@@ -759,6 +890,7 @@ export default function LearnScreen() {
         {/* ======================================================== */}
         {activeChip === 'Learn by game' && (
           <View style={styles.tabContent}>
+            {renderLastGameReviewCard()}
             <TouchableOpacity
               style={styles.whiteCard}
               onPress={() => router.push('/learn/gameReview' as any)}

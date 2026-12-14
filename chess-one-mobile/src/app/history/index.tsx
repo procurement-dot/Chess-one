@@ -16,6 +16,7 @@ import { useAuthStore } from '../../store/authStore';
 import { Game } from '../../types/game.types';
 import { AppHeader } from '../../components/navigation/AppHeader';
 import { AppFooter } from '../../components/navigation/AppFooter';
+import { ReviewGameButton } from '../../components/review';
 import { COLORS, SIZES, SHADOWS } from '../../constants/chessone-theme';
 
 // AI Coach contextual advice for losses
@@ -158,67 +159,80 @@ export default function MatchHistoryScreen() {
             const aiSuggestion = isLoser ? getAiCoachSuggestion(g, isUserWhite) : null;
 
             return (
-              <TouchableOpacity
+              <View
                 key={g.id}
                 style={[
                   styles.matchCard,
                   isWinner && styles.matchCardWinner,
                   isLoser && styles.matchCardLoser,
                 ]}
-                activeOpacity={0.8}
-                onPress={() => handleGamePress(g)}
               >
-                <View style={styles.matchCardHeader}>
-                  <View style={styles.matchLeft}>
-                    <View style={styles.avatarMini}>
-                      <Text style={styles.avatarSym}>
-                        {g.gameType === 'PLAYER_VS_AI' ? '🤖' : '⚔️'}
-                      </Text>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => handleGamePress(g)}
+                >
+                  <View style={styles.matchCardHeader}>
+                    <View style={styles.matchLeft}>
+                      <View style={styles.avatarMini}>
+                        <Text style={styles.avatarSym}>
+                          {g.gameType === 'PLAYER_VS_AI' ? 'CPU' : 'PvP'}
+                        </Text>
+                      </View>
+                      <View style={styles.matchMeta}>
+                        <Text style={styles.opponentName} numberOfLines={1}>
+                          vs. {opponentName}
+                        </Text>
+                        <Text style={styles.matchDetails}>
+                          Match #{g.id} • {g.timeControl} • {isUserWhite ? 'White' : 'Black'} • {dateStr}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.matchMeta}>
-                      <Text style={styles.opponentName} numberOfLines={1}>
-                        vs. {opponentName}
-                      </Text>
-                      <Text style={styles.matchDetails}>
-                        Match #{g.id} • {g.timeControl} • {isUserWhite ? 'White' : 'Black'} • {dateStr}
-                      </Text>
+
+                    <View style={styles.matchRight}>
+                      <View style={[styles.outcomePill, outcomeStyle]}>
+                        <Text style={styles.outcomePillText}>
+                          {isWinner ? '🏆 Win' : outcomeText}
+                        </Text>
+                      </View>
+                      <Text style={styles.chevron}>›</Text>
                     </View>
                   </View>
 
-                  <View style={styles.matchRight}>
-                    <View style={[styles.outcomePill, outcomeStyle]}>
-                      <Text style={styles.outcomePillText}>
-                        {isWinner ? '🏆 Win' : outcomeText}
-                      </Text>
+                  {/* WINNER: TROPHY & VICTORY BANNER */}
+                  {isWinner && (
+                    <View style={styles.trophyBanner}>
+                      <Text style={styles.trophyEmoji}>🏆</Text>
+                      <View style={styles.trophyTextBox}>
+                        <Text style={styles.trophyTitle}>Match #{g.id} Winner!</Text>
+                        <Text style={styles.trophySub}>
+                          Victory by {g.result ? g.result.toLowerCase() : 'checkmate'}. Outstanding tactical play!
+                        </Text>
+                      </View>
                     </View>
-                    <Text style={styles.chevron}>›</Text>
-                  </View>
-                </View>
+                  )}
 
-                {/* WINNER: TROPHY & VICTORY BANNER */}
-                {isWinner && (
-                  <View style={styles.trophyBanner}>
-                    <Text style={styles.trophyEmoji}>🏆</Text>
-                    <View style={styles.trophyTextBox}>
-                      <Text style={styles.trophyTitle}>Match #{g.id} Winner!</Text>
-                      <Text style={styles.trophySub}>
-                        Victory by {g.result ? g.result.toLowerCase() : 'checkmate'}. Outstanding tactical play!
-                      </Text>
+                  {/* LOSER: AI COACH SUGGESTION */}
+                  {isLoser && aiSuggestion && (
+                    <View style={styles.aiSuggestionBox}>
+                      <View style={styles.aiSuggestionHeader}>
+                        <Text style={styles.aiSuggestionIcon}>💡</Text>
+                        <Text style={styles.aiSuggestionTitle}>AI Coach Suggestion:</Text>
+                      </View>
+                      <Text style={styles.aiSuggestionText}>{aiSuggestion}</Text>
                     </View>
+                  )}
+                </TouchableOpacity>
+
+                {g.status === 'COMPLETED' && (
+                  <View style={{ marginTop: 10, flexDirection: 'row', justifyContent: 'flex-end' }}>
+                    <ReviewGameButton
+                      gameId={g.id}
+                      gameStatus={g.status}
+                      variant="compact"
+                    />
                   </View>
                 )}
-
-                {/* LOSER: AI COACH SUGGESTION */}
-                {isLoser && aiSuggestion && (
-                  <View style={styles.aiSuggestionBox}>
-                    <View style={styles.aiSuggestionHeader}>
-                      <Text style={styles.aiSuggestionIcon}>💡 🤖</Text>
-                      <Text style={styles.aiSuggestionTitle}>AI Coach Suggestion:</Text>
-                    </View>
-                    <Text style={styles.aiSuggestionText}>{aiSuggestion}</Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+              </View>
             );
           })
         )}

@@ -434,7 +434,7 @@ export default function CommunityScreen() {
                 activeOpacity={0.8}
               >
                 <Text style={[styles.mainTabBtnText, isActive && styles.mainTabBtnTextActive]}>
-                  {tab === 'My school' ? '🏫 My school' : tab === 'Friends' ? '👥 Friends' : tab === 'Clubs' ? '♧ Clubs' : '⚔️ Play people'}
+                  {tab === 'My school' ? '🏫 My school' : tab === 'Friends' ? '👥 Friends' : tab === 'Clubs' ? '♧ Clubs' : 'Play people'}
                 </Text>
               </TouchableOpacity>
             );
@@ -911,7 +911,7 @@ export default function CommunityScreen() {
                           {isInviting ? (
                             <ActivityIndicator size="small" color="#FFFFFF" />
                           ) : (
-                            <Text style={styles.challengeBtnText}>⚔️ Invite</Text>
+                            <Text style={styles.challengeBtnText}>Invite</Text>
                           )}
                         </TouchableOpacity>
                       )}

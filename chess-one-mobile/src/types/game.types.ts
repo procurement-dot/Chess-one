@@ -225,35 +225,6 @@ export interface MyGamesResponse {
   };
 }
 
-export interface AiBestMove {
-  moveNumber: number;
-  player: string;
-  san: string;
-  title: string;
-  explanation: string;
-}
-
-export interface AiWorstMove {
-  moveNumber: number;
-  player: string;
-  san: string;
-  title: string;
-  explanation: string;
-  betterMove?: string;
-}
-
-export interface AiReviewResponse {
-  summary: string;
-  verdict: string;
-  coachRating: string;
-  accuracyWhite: number;
-  accuracyBlack: number;
-  bestMoves: AiBestMove[];
-  worstMoves: AiWorstMove[];
-  turningPoint: string;
-  keyTakeaway: string;
-}
-
 export interface OnlineUser {
   id: number;
   name: string;

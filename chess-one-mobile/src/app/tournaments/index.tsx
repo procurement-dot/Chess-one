@@ -16,7 +16,6 @@ import { AppFooter } from '../../components/navigation/AppFooter';
 import { COLORS, SIZES, SHADOWS } from '../../constants/chessone-theme';
 import { useTournaments, TournamentFilter } from '../../hooks/useTournaments';
 import { useCan } from '../../hooks/useCan';
-import { useRoleStore } from '../../features/roles/roleStore';
 import { TournamentCard } from '../../components/tournament/TournamentCard';
 import type { TournamentListItem } from '../../types/tournament.types';
 
@@ -29,8 +28,7 @@ const CHIPS: { label: string; filter: TournamentFilter }[] = [
 export default function TournamentsScreen() {
   const router = useRouter();
   const [activeChip, setActiveChip] = useState<TournamentFilter>('UPCOMING');
-  const activeRole = useRoleStore();
-  const canCreateTournament = useCan('TOURNAMENT_CREATE') && activeRole === 'Organizer';
+  const canCreateTournament = useCan('TOURNAMENT_CREATE');
 
   const { tournaments, loading, refreshing, error, refresh } = useTournaments(activeChip);
 

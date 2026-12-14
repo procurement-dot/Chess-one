@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { Game, GameResult, PlayerColor } from '../../types/game.types';
 import { RatingChange } from './RatingChange';
+import { ReviewGameButton } from '../review';
 
 interface GameOverModalProps {
   visible: boolean;
+  gameId?: number | string | null;
   result: GameResult | string | null;
   winnerId: number | null;
   userColor: PlayerColor | null;
@@ -28,11 +30,11 @@ interface GameOverModalProps {
   onPlayAgain: () => void;
   onGoHome: () => void;
   onClose: () => void;
-  onAiReview: () => void;
 }
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   visible,
+  gameId,
   result,
   winnerId,
   userColor,
@@ -48,7 +50,6 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   onPlayAgain,
   onGoHome,
   onClose,
-  onAiReview,
 }) => {
   if (!visible) return null;
 
@@ -217,16 +218,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               </TouchableOpacity>
             ) : null}
 
-            <TouchableOpacity
-              style={styles.aiReviewBtn}
-              activeOpacity={0.8}
-              onPress={onAiReview}
-            >
-              <View style={styles.aiReviewContent}>
-                <Text style={styles.aiReviewSparkle}>✨</Text>
-                <Text style={styles.aiReviewBtnText}>🤖 AI Match Review & Analysis</Text>
-              </View>
-            </TouchableOpacity>
+            <ReviewGameButton
+              gameId={gameId ?? game?.id}
+              gameStatus={result ? 'COMPLETED' : game?.status}
+              variant="secondary"
+              onBeforeNavigate={onClose}
+            />
 
             <TouchableOpacity
               style={styles.primaryBtn}
@@ -370,33 +367,6 @@ const styles = StyleSheet.create({
   buttonGroup: {
     width: '100%',
     gap: 10,
-  },
-  aiReviewBtn: {
-    backgroundColor: '#4F46E5',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    shadowColor: '#4F46E5',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 10,
-    elevation: 6,
-    borderWidth: 1,
-    borderColor: '#818CF8',
-  },
-  aiReviewContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  aiReviewSparkle: {
-    fontSize: 16,
-  },
-  aiReviewBtnText: {
-    color: COLORS.textHeading,
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.3,
   },
   tournamentBtn: {
     backgroundColor: COLORS.primary,

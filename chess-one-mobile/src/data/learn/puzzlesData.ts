@@ -225,7 +225,7 @@ export const CHESS_PUZZLES: PuzzleItem[] = [
         san: 'Qxg2#',
         label: '1... Qxg2# (Checkmate!)',
         isCorrect: true,
-        coachFeedback: '⚔️ KNOCKOUT! Queen lands directly in front of White’s King on g2!',
+        coachFeedback: 'KNOCKOUT! Queen lands directly in front of White’s King on g2!',
       },
       {
         san: 'Rab8',

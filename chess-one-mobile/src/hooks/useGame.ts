@@ -80,42 +80,119 @@ export function useGame(gameId: number | string) {
     loadedGameIdRef.current = gameId;
 
     let isMounted = true;
-    gameStore.reset();
-    gameStore.setLoading(true);
+    const currentStore = gameStore.getState();
+    const isAlreadyPreloaded =
+      Boolean(currentStore.currentGame) &&
+      (String(currentStore.currentGame?.id) === String(gameId) ||
+        String((currentStore.currentGame as any)?.gameId) === String(gameId));
+
+    if (!isAlreadyPreloaded) {
+      gameStore.setLoading(true);
+    } else {
+      gameStore.setLoading(false);
+    }
 
     async function loadInitialData() {
+      // For local AI games that are already seeded in memory, skip slow network fetching completely!
+      if (isAlreadyPreloaded && gameStore.getState().currentGame?.gameType === 'PLAYER_VS_AI') {
+        if (isMounted) {
+          gameStore.setLoading(false);
+        }
+        turnStartedAtRef.current = Date.now();
+        return;
+      }
+
       try {
         let gameData: any = null;
         let stateData: any = null;
         let movesData: any = [];
 
         try {
-          const results = await Promise.allSettled([
-            gameService.getGame(gameId),
-            gameService.getGameState(gameId),
-            gameService.getMoves(gameId),
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Network timeout')), 3500)
+          );
+          const results = await Promise.race([
+            Promise.allSettled([
+              gameService.getGame(gameId),
+              gameService.getGameState(gameId),
+              gameService.getMoves(gameId),
+            ]),
+            timeoutPromise,
           ]);
-          if (results[0].status === 'fulfilled') gameData = results[0].value;
-          if (results[1].status === 'fulfilled') stateData = results[1].value;
-          if (results[2].status === 'fulfilled') movesData = results[2].value;
+
+          if (Array.isArray(results)) {
+            if (results[0].status === 'fulfilled') gameData = results[0].value;
+            if (results[1].status === 'fulfilled') stateData = results[1].value;
+            if (results[2].status === 'fulfilled') movesData = results[2].value;
+          }
         } catch {}
 
         if (!gameData) {
-          const isBlack = (typeof window !== 'undefined' && window.sessionStorage?.getItem(`chess_game_color_${gameId}`) === 'BLACK');
+          const sessionColor =
+            typeof window !== 'undefined'
+              ? window.sessionStorage?.getItem(`chess_game_color_${gameId}`)
+              : null;
+          const sessionType =
+            typeof window !== 'undefined'
+              ? window.sessionStorage?.getItem(`chess_game_type_${gameId}`)
+              : null;
+          const sessionDiff =
+            typeof window !== 'undefined'
+              ? window.sessionStorage?.getItem(`chess_game_diff_${gameId}`)
+              : null;
+
+          const isAi =
+            sessionType === 'PLAYER_VS_AI' ||
+            currentStore.currentGame?.gameType === 'PLAYER_VS_AI';
+          const isBlack = sessionColor === 'BLACK';
+
+          const compDifficulty =
+            sessionDiff || currentStore.currentGame?.aiDifficulty || 'MEDIUM';
+          const compRating =
+            compDifficulty === 'EASY'
+              ? 800
+              : compDifficulty === 'MEDIUM'
+              ? 1400
+              : 2000;
+          const compPlayer = {
+            id: -1,
+            name: `Computer (${
+              compDifficulty === 'EASY'
+                ? 'Easy'
+                : compDifficulty === 'MEDIUM'
+                ? 'Medium'
+                : 'Hard'
+            })`,
+            rating: compRating,
+          };
+
           gameData = {
             id: Number(gameId),
             gameId: Number(gameId),
             status: 'ACTIVE',
-            gameType: 'PLAYER_VS_PLAYER',
+            gameType: isAi ? 'PLAYER_VS_AI' : 'PLAYER_VS_PLAYER',
             fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
             currentTurn: 'WHITE',
             whiteTimeMs: 300000,
             blackTimeMs: 300000,
             timeControl: '5+0',
-            whitePlayerId: isBlack ? null : (user?.id ? Number(user.id) : null),
-            blackPlayerId: isBlack ? (user?.id ? Number(user.id) : null) : null,
-            whitePlayer: isBlack ? null : (user?.name ? { id: Number(user.id), name: user.name } : null),
-            blackPlayer: isBlack ? (user?.name ? { id: Number(user.id), name: user.name } : null) : null,
+            aiDifficulty: isAi ? compDifficulty : undefined,
+            whitePlayerId: isBlack ? null : user?.id ? Number(user.id) : 1,
+            blackPlayerId: isBlack ? (user?.id ? Number(user.id) : 1) : null,
+            whitePlayer: isBlack
+              ? isAi
+                ? compPlayer
+                : null
+              : user?.name
+              ? { id: Number(user.id || 1), name: user.name }
+              : null,
+            blackPlayer: isBlack
+              ? user?.name
+                ? { id: Number(user.id || 1), name: user.name }
+                : null
+              : isAi
+              ? compPlayer
+              : null,
           };
         }
 
@@ -131,6 +208,16 @@ export function useGame(gameId: number | string) {
         }
 
         if (!isMounted) return;
+
+        const currentStoreState = gameStore.getState();
+        // If the player has already started moving in a local/AI game, do not reset fen/moves
+        if (
+          currentStoreState.moves &&
+          currentStoreState.moves.length > 0 &&
+          currentStoreState.currentGame?.gameType === 'PLAYER_VS_AI'
+        ) {
+          return;
+        }
 
         gameStore.setGame({
           ...gameData,
@@ -151,8 +238,10 @@ export function useGame(gameId: number | string) {
         }
       } catch (err: any) {
         if (!isMounted) return;
-        const msg = err.userFriendlyMessage || err.message || 'Unable to load game data';
-        gameStore.setError(msg);
+        if (!isAlreadyPreloaded) {
+          const msg = err.userFriendlyMessage || err.message || 'Unable to load game data';
+          gameStore.setError(msg);
+        }
       } finally {
         if (isMounted) {
           gameStore.setLoading(false);
@@ -170,7 +259,8 @@ export function useGame(gameId: number | string) {
       if (store.currentGame?.gameType !== 'PLAYER_VS_AI') {
         gameSocket.leaveGame(gameId);
       }
-      gameStore.reset();
+      // Note: Do not call gameStore.reset() on effect unmount to preserve
+      // pre-seeded match state across React 18/19 StrictMode mounting cycles.
     };
   }, [gameId]);
 

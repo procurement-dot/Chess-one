@@ -1,4 +1,5 @@
 const { Server } = require("socket.io");
+const prisma = require("../config/database");
 const { verifyToken } = require("../utils/jwt");
 const {
   setIO,
@@ -9,7 +10,28 @@ const {
 } = require("../config/socket");
 const { registerGameHandlers } = require("./game.socket");
 const { registerTournamentHandlers } = require("./tournament.socket");
+const { registerReviewEventBridge, registerReviewHandlers } = require("./review.socket");
 const userStore = require("../store/user.store");
+
+function resolveOfflineSocketUser(decoded, userId) {
+  if (process.env.NODE_ENV === "production") return null;
+  let fallback = userStore.getUser(userId);
+  if (!fallback && decoded?.email) {
+    fallback = userStore.getUserByEmail(decoded.email);
+  }
+  if (!fallback) {
+    fallback = {
+      id: userId,
+      name: decoded?.name || (decoded?.email ? decoded.email.split("@")[0] : `Player ${userId}`),
+      email: decoded?.email || `player${userId}@chessone.local`,
+      avatarUrl: decoded?.avatarUrl || null,
+      role: decoded?.role || "STUDENT",
+      rating: decoded?.rating || 1200,
+    };
+  }
+  userStore.upsertUser(fallback);
+  return fallback;
+}
 
 /**
  * Initialize Socket.IO with HTTP server
@@ -28,8 +50,11 @@ function initializeSocket(httpServer) {
   // Store global IO reference for services
   setIO(io);
 
+  // Register review event bridge to Socket.IO
+  registerReviewEventBridge();
+
   // Socket authentication middleware using ChessOne JWT ONLY
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     try {
       const token =
         socket.handshake.auth?.token ||
@@ -40,33 +65,38 @@ function initializeSocket(httpServer) {
           const decoded = verifyToken(token);
           const userId = parseInt(decoded.userId || decoded.id, 10);
           if (!isNaN(userId)) {
-            socket.userId = userId;
-
-            const handshakeName = socket.handshake.auth?.name;
-            const handshakeEmail = socket.handshake.auth?.email;
-            const handshakeAvatar = socket.handshake.auth?.avatarUrl;
-
-            let resolvedName =
-              handshakeName && !handshakeName.startsWith("Player")
-                ? handshakeName.trim()
-                : decoded.name && !decoded.name.startsWith("Player")
-                ? decoded.name.trim()
-                : null;
-
-            const resolvedEmail = handshakeEmail || decoded.email;
-            if (!resolvedName && resolvedEmail && resolvedEmail.includes("@") && !resolvedEmail.includes("local")) {
-              const prefix = resolvedEmail.split("@")[0].replace(/[._-]/g, " ");
-              resolvedName = prefix.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+            let dbUser = null;
+            try {
+              dbUser = await prisma.user.findUnique({
+                where: { id: userId },
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  role: true,
+                  avatarUrl: true,
+                  rating: true,
+                },
+              });
+            } catch (err) {
+              console.warn(`[Socket:auth] DB lookup error for userId=${userId}:`, err.message);
+              dbUser = resolveOfflineSocketUser(decoded, userId);
             }
 
-            socket.data.user = {
-              id: userId,
-              email: resolvedEmail,
-              name: resolvedName || `Player ${userId}`,
-              role: decoded.role || "STUDENT",
-              avatarUrl: handshakeAvatar || decoded.avatarUrl || null,
-            };
-            userStore.upsertUser(socket.data.user);
+            if (dbUser) {
+              socket.userId = dbUser.id;
+              socket.data.user = {
+                id: dbUser.id,
+                name: dbUser.name,
+                email: dbUser.email,
+                role: dbUser.role,
+                avatarUrl: dbUser.avatarUrl || null,
+                rating: dbUser.rating,
+              };
+              userStore.upsertUser(socket.data.user);
+            } else {
+              console.warn(`[Socket:auth] User not found in DB for userId=${userId}, leaving socket anonymous`);
+            }
           }
         } catch {
           // Token in handshake failed verification - leave socket as anonymous
@@ -99,7 +129,7 @@ function initializeSocket(httpServer) {
     });
 
     // Allow dynamic authentication after socket connects
-    socket.on("auth:authenticate", (data) => {
+    socket.on("auth:authenticate", async (data) => {
       try {
         const token = data?.token || (typeof data === "string" ? data : null);
         if (!token) {
@@ -113,45 +143,52 @@ function initializeSocket(httpServer) {
           return;
         }
 
-        if (socket.userId && socket.userId !== userId) {
+        let dbUser = null;
+        try {
+          dbUser = await prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              role: true,
+              avatarUrl: true,
+              rating: true,
+            },
+          });
+        } catch (err) {
+          console.warn(`[Socket:auth:authenticate] DB lookup error for userId=${userId}:`, err.message);
+          dbUser = resolveOfflineSocketUser(decoded, userId);
+        }
+
+        if (!dbUser) {
+          console.warn(`[Socket:auth:authenticate] User not found in DB for userId=${userId}`);
+          socket.emit("auth:error", { code: "USER_NOT_FOUND", message: "Authenticated user no longer exists" });
+          return;
+        }
+
+        if (socket.userId && socket.userId !== dbUser.id) {
           unregisterUserSocket(socket.userId, socket.id);
           socket.leave(`user:${socket.userId}`);
         }
 
-        socket.userId = userId;
+        socket.userId = dbUser.id;
         socket.data = socket.data || {};
-
-        const clientName = data?.name || data?.user?.name;
-        const clientEmail = data?.email || data?.user?.email;
-        const clientAvatar = data?.avatarUrl || data?.user?.photo || data?.user?.avatarUrl;
-
-        let resolvedName =
-          clientName && !clientName.startsWith("Player")
-            ? clientName.trim()
-            : decoded.name && !decoded.name.startsWith("Player")
-            ? decoded.name.trim()
-            : null;
-
-        const resolvedEmail = clientEmail || decoded.email;
-        if (!resolvedName && resolvedEmail && resolvedEmail.includes("@") && !resolvedEmail.includes("local")) {
-          const prefix = resolvedEmail.split("@")[0].replace(/[._-]/g, " ");
-          resolvedName = prefix.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-        }
-
         socket.data.user = {
-          id: userId,
-          email: resolvedEmail,
-          name: resolvedName || `Player ${userId}`,
-          role: decoded.role || "STUDENT",
-          avatarUrl: clientAvatar || decoded.avatarUrl || null,
+          id: dbUser.id,
+          name: dbUser.name,
+          email: dbUser.email,
+          role: dbUser.role,
+          avatarUrl: dbUser.avatarUrl || null,
+          rating: dbUser.rating,
         };
         userStore.upsertUser(socket.data.user);
 
-        registerUserSocket(userId, socket.id);
-        socket.join(`user:${userId}`);
+        registerUserSocket(dbUser.id, socket.id);
+        socket.join(`user:${dbUser.id}`);
 
         const currentTransport = socket.conn?.transport?.name || transport;
-        console.log(`[Socket:auth] id=${socket.id} transport=${currentTransport} userId=${userId} name=${socket.data.user.name}`);
+        console.log(`[Socket:auth] id=${socket.id} transport=${currentTransport} userId=${dbUser.id} name=${socket.data.user.name}`);
 
         socket.emit("auth:authenticated", { success: true, user: socket.data.user });
         broadcastOnlineUsers();
@@ -185,6 +222,9 @@ function initializeSocket(httpServer) {
 
     // Register tournament room handlers
     registerTournamentHandlers(io, socket);
+
+    // Register review handlers
+    registerReviewHandlers(io, socket);
   });
 
   return io;

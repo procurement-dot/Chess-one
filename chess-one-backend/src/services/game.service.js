@@ -12,6 +12,14 @@ const { AppError } = require("../middleware/error.middleware");
 const inMemoryGames = new Map();
 let nextInMemoryGameId = 7000;
 
+const withTimeout = (promise, ms = 2000) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Prisma operation timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+
 function saveGamesToCache() {
   // Safe in-memory persist hook
 }
@@ -54,28 +62,31 @@ class GameService {
 
     let game = null;
     try {
-      game = await prisma.game.findFirst({
-        where,
-        include: {
-          creator: { select: { id: true, name: true, email: true, rating: true, avatarUrl: true } },
-          whitePlayer: { select: { id: true, name: true, email: true, rating: true, avatarUrl: true } },
-          blackPlayer: { select: { id: true, name: true, email: true, rating: true, avatarUrl: true } },
-          winner: { select: { id: true, name: true, email: true, rating: true } },
-          tournament: { select: { id: true, name: true } },
-          pairing: {
-            select: {
-              boardNumber: true,
-              round: {
-                select: {
-                  roundNumber: true,
-                  tournament: { select: { id: true, name: true } },
+      game = await withTimeout(
+        prisma.game.findFirst({
+          where,
+          include: {
+            creator: { select: { id: true, name: true, email: true, rating: true, avatarUrl: true } },
+            whitePlayer: { select: { id: true, name: true, email: true, rating: true, avatarUrl: true } },
+            blackPlayer: { select: { id: true, name: true, email: true, rating: true, avatarUrl: true } },
+            winner: { select: { id: true, name: true, email: true, rating: true } },
+            tournament: { select: { id: true, name: true } },
+            pairing: {
+              select: {
+                boardNumber: true,
+                round: {
+                  select: {
+                    roundNumber: true,
+                    tournament: { select: { id: true, name: true } },
+                  },
                 },
               },
             },
+            ...include,
           },
-          ...include,
-        },
-      });
+        }),
+        2000
+      );
     } catch (err) {
       if (numId && inMemoryGames.has(numId)) return inMemoryGames.get(numId);
       if (strCode && inMemoryGames.has(strCode)) return inMemoryGames.get(strCode);
@@ -87,6 +98,10 @@ class GameService {
       if (strCode && inMemoryGames.has(strCode)) return inMemoryGames.get(strCode);
       return null;
     }
+
+    // Cache in memory for instant subsequent lookups
+    inMemoryGames.set(game.id, game);
+    if (game.gameCode) inMemoryGames.set(game.gameCode, game);
 
     return game;
   }
@@ -100,13 +115,6 @@ class GameService {
 
     // Generate unique game code
     let gameCode = generateGameCode();
-    try {
-      while (await prisma.game.findUnique({ where: { gameCode } })) {
-        gameCode = generateGameCode();
-      }
-    } catch (err) {
-      // If DB check fails, proceed with generated code
-    }
 
     // Determine assigned colors
     let whitePlayerId = null;
@@ -125,25 +133,33 @@ class GameService {
 
     if (gameType === "PLAYER_VS_AI") {
       try {
-        const game = await prisma.game.create({
-          data: {
-            gameCode,
-            gameType: "PLAYER_VS_AI",
-            status: "ACTIVE",
-            createdBy: userId,
-            whitePlayerId,
-            blackPlayerId,
-            aiDifficulty,
-            timeControl,
-            whiteTimeMs: initialTimeMs,
-            blackTimeMs: initialTimeMs,
-            fen: STARTING_FEN,
-            pgn: "",
-            currentTurn: "WHITE",
-            startedAt: new Date(),
-            lastMoveAt: null,
-          },
-        });
+        const game = await withTimeout(
+          prisma.game.create({
+            data: {
+              gameCode,
+              gameType: "PLAYER_VS_AI",
+              status: "ACTIVE",
+              createdBy: userId,
+              whitePlayerId,
+              blackPlayerId,
+              aiDifficulty,
+              timeControl,
+              whiteTimeMs: initialTimeMs,
+              blackTimeMs: initialTimeMs,
+              fen: STARTING_FEN,
+              pgn: "",
+              currentTurn: "WHITE",
+              startedAt: new Date(),
+              lastMoveAt: null,
+            },
+          }),
+          2000
+        );
+
+        // Cache in memory for instant lookups
+        inMemoryGames.set(game.id, game);
+        inMemoryGames.set(String(game.id), game);
+        inMemoryGames.set(game.gameCode, game);
 
         // If AI is playing as White, schedule AI's opening move immediately
         if (!whitePlayerId) {
@@ -206,22 +222,29 @@ class GameService {
 
     // PLAYER_VS_PLAYER: Game waits for opponent
     try {
-      const game = await prisma.game.create({
-        data: {
-          gameCode,
-          gameType: "PLAYER_VS_PLAYER",
-          status: "WAITING",
-          createdBy: userId,
-          whitePlayerId,
-          blackPlayerId,
-          timeControl,
-          whiteTimeMs: initialTimeMs,
-          blackTimeMs: initialTimeMs,
-          fen: STARTING_FEN,
-          pgn: "",
-          currentTurn: "WHITE",
-        },
-      });
+      const game = await withTimeout(
+        prisma.game.create({
+          data: {
+            gameCode,
+            gameType: "PLAYER_VS_PLAYER",
+            status: "WAITING",
+            createdBy: userId,
+            whitePlayerId,
+            blackPlayerId,
+            timeControl,
+            whiteTimeMs: initialTimeMs,
+            blackTimeMs: initialTimeMs,
+            fen: STARTING_FEN,
+            pgn: "",
+            currentTurn: "WHITE",
+          },
+        }),
+        2000
+      );
+
+      inMemoryGames.set(game.id, game);
+      inMemoryGames.set(String(game.id), game);
+      inMemoryGames.set(game.gameCode, game);
 
       return {
         gameId: game.id,
@@ -465,6 +488,8 @@ class GameService {
       }
 
       const ratingResult = await applyRating(game.id).catch(() => null);
+    require("./review/game-review.service").enqueueAutoReview(game.id);
+      require("./review/game-review.service").enqueueAutoReview(game.id);
 
       emitToGame(game.id, "game:finished", {
         gameId: game.id,
@@ -661,6 +686,7 @@ class GameService {
     }
 
     const ratingResult = await applyRating(game.id).catch(() => null);
+    require("./review/game-review.service").enqueueAutoReview(game.id);
 
     const payload = {
       gameId: game.id,
@@ -771,6 +797,8 @@ class GameService {
       }
 
       const ratingResult = await applyRating(game.id).catch(() => null);
+    require("./review/game-review.service").enqueueAutoReview(game.id);
+      require("./review/game-review.service").enqueueAutoReview(game.id);
 
       const payload = {
         gameId: game.id,
@@ -813,22 +841,29 @@ class GameService {
    */
   async getGameMoves(gameId) {
     const game = await this.findGameByIdOrCode(gameId);
+    if (!game) return [];
+    if (inMemoryGames.has(game.id) && Array.isArray(game.moves)) {
+      return game.moves;
+    }
 
     try {
-      const moves = await prisma.gameMove.findMany({
-        where: { gameId: game.id },
-        orderBy: { id: "asc" },
-        select: {
-          id: true,
-          moveNumber: true,
-          color: true,
-          from: true,
-          to: true,
-          promotion: true,
-          san: true,
-          createdAt: true,
-        },
-      });
+      const moves = await withTimeout(
+        prisma.gameMove.findMany({
+          where: { gameId: game.id },
+          orderBy: { id: "asc" },
+          select: {
+            id: true,
+            moveNumber: true,
+            color: true,
+            from: true,
+            to: true,
+            promotion: true,
+            san: true,
+            createdAt: true,
+          },
+        }),
+        1500
+      );
 
       return moves;
     } catch (err) {

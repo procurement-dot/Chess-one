@@ -142,7 +142,7 @@ export const LEARN_LEVELS: LevelData[] = [
     worldTitle: 'Foundation',
     category: 'Foundation',
     title: 'Piece Captures (2 Sessions) & Revision',
-    pieceSymbol: '⚔️',
+    pieceSymbol: '♟️',
     eyebrow: 'FOUNDATION · LEVEL 4 · +20 XP',
     ruleTitle: 'Capturing Squares & The Pawn Rule',
     ruleDescription:
