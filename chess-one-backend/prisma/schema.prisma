@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
 }
 
 enum GameType {
@@ -78,7 +78,7 @@ model User {
   name           String
   email          String   @unique
   googleId       String?  @unique
-  avatarUrl      String?
+  avatarUrl      String?  @db.Text
   role           UserRole @default(STUDENT)
   rating         Int      @default(1200)
   gamesPlayed    Int      @default(0)
@@ -128,7 +128,7 @@ model Game {
   blackTimeMs   Int?
 
   fen           String
-  pgn           String       @default("")
+  pgn           String?      @db.Text
   currentTurn   PlayerColor  @default(WHITE)
 
   result        GameResult?
@@ -206,7 +206,7 @@ model GameMove {
 model Tournament {
   id           Int              @id @default(autoincrement())
   name         String
-  description  String?
+  description  String?          @db.Text
   format       TournamentFormat @default(ROUND_ROBIN)
   timeControl  String
   totalRounds  Int?             // ROUND_ROBIN: calculated at start (Phase 2). SWISS: set by organiser.
@@ -275,14 +275,14 @@ model TournamentPairing {
 model Puzzle {
   id              String   @id
   fen             String
-  moves           String
+  moves           String   @db.Text
   rating          Int
   ratingDeviation Int?
   popularity      Int?
   nbPlays         Int?
   themes          String
-  gameUrl         String?
-  openingTags     String?
+  gameUrl         String?  @db.Text
+  openingTags     String?  @db.Text
   createdAt       DateTime @default(now())
 
   @@index([rating])

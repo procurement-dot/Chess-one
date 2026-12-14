@@ -46,7 +46,7 @@ exports.getPuzzles = async (req, res, next) => {
     }
 
     if (theme) {
-      where.themes = { contains: theme, mode: 'insensitive' };
+      where.themes = { contains: theme };
     }
 
     const totalCount = await prisma.puzzle.count({ where });

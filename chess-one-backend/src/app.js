@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const express = require("express");
 const cors = require("cors");
 const gameRoutes = require("./routes/game.routes");
@@ -35,6 +37,26 @@ app.use("/puzzles", puzzleRoutes);
 if (process.env.NODE_ENV !== "production") {
   const rbacTestRoutes = require("./routes/rbac-test.routes");
   app.use("/api/rbac-test", rbacTestRoutes);
+}
+
+// Serve built Expo web frontend when bundled in public-web/ (single-domain cPanel hosting)
+const webBuildDir = path.join(__dirname, "../public-web");
+const webIndexHtml = path.join(webBuildDir, "index.html");
+if (fs.existsSync(webIndexHtml)) {
+  app.use(express.static(webBuildDir));
+  app.use((req, res, next) => {
+    if (
+      req.method === "GET" &&
+      !req.path.startsWith("/api/") &&
+      req.path !== "/api" &&
+      !req.path.startsWith("/puzzles") &&
+      !req.path.startsWith("/health") &&
+      !req.path.startsWith("/socket.io")
+    ) {
+      return res.sendFile(webIndexHtml);
+    }
+    return next();
+  });
 }
 
 // 404 handler for unknown routes

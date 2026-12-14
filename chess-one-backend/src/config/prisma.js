@@ -1,21 +1,20 @@
 require("dotenv").config();
-const { Pool } = require("pg");
 const { PrismaClient } = require("@prisma/client");
-const { PrismaPg } = require("@prisma/adapter-pg");
+const { PrismaMariaDb } = require("@prisma/adapter-mariadb");
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 10,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
-});
+// Supports either individual DB_* vars (safe for special characters in passwords) or DATABASE_URL
+const connectionConfig = process.env.DB_HOST
+  ? {
+      host: process.env.DB_HOST,
+      port: Number(process.env.DB_PORT) || 3306,
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      connectionLimit: 10,
+    }
+  : process.env.DATABASE_URL;
 
-// Crucial: Handle idle connection drop events so Supabase pooler drops don't crash Node.js process
-pool.on("error", (err) => {
-  console.warn("[PG Pool] Background idle client closed (auto-recovering):", err.message);
-});
-
-const adapter = new PrismaPg(pool);
+const adapter = new PrismaMariaDb(connectionConfig);
 const prisma = new PrismaClient({ adapter });
 
 module.exports = prisma;
