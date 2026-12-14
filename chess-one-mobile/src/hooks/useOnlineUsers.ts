@@ -94,8 +94,8 @@ export function useOnlineUsers(enabled: boolean = true) {
       document.addEventListener('visibilitychange', handleVisibility);
     }
 
-    // Periodic refresh every 20s to capture newly registered users
-    const timer = setInterval(fetchUsers, 20000);
+    // Periodic refresh every 4s to capture newly active users cleanly
+    const timer = setInterval(fetchUsers, 4000);
 
     return () => {
       unsubOnline();

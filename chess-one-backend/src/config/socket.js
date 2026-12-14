@@ -6,7 +6,10 @@ let io = null;
 const userSockets = new Map();
 // Disconnect grace period timeouts: Map<userId: number, NodeJS.Timeout>
 const disconnectTimeouts = new Map();
+// REST activity heartbeat timestamps (fallback when WebSockets are blocked by shared hosting)
+const restActiveAt = new Map();
 const GRACE_PERIOD_MS = 25000;
+const REST_PRESENCE_TTL_MS = 60000;
 
 /**
  * Set the global Socket.IO instance
@@ -93,14 +96,35 @@ function trackUserDisconnected(userId, socketId = "legacy") {
 }
 
 /**
- * Check if a specific user is currently online (has active sockets or in grace period)
+ * Record authenticated REST activity as online presence fallback
+ */
+function touchRestPresence(userId) {
+  const numericId = parseInt(userId, 10);
+  if (isNaN(numericId)) return;
+  const wasOnline = isUserOnline(numericId);
+  restActiveAt.set(numericId, Date.now());
+  if (!wasOnline) {
+    broadcastOnlineUsers();
+  }
+}
+
+/**
+ * Check if a specific user is currently online (has active sockets, grace period, or recent REST activity)
  */
 function isUserOnline(userId) {
   const numericId = parseInt(userId, 10);
   if (isNaN(numericId)) return false;
   const sockets = userSockets.get(numericId);
   if (sockets && sockets.size > 0) return true;
-  return disconnectTimeouts.has(numericId);
+  if (disconnectTimeouts.has(numericId)) return true;
+  const lastSeen = restActiveAt.get(numericId);
+  if (lastSeen && Date.now() - lastSeen < REST_PRESENCE_TTL_MS) {
+    return true;
+  }
+  if (lastSeen) {
+    restActiveAt.delete(numericId);
+  }
+  return false;
 }
 
 /**
@@ -124,6 +148,14 @@ function getOnlineUserIds() {
   }
   for (const uid of disconnectTimeouts.keys()) {
     online.add(uid);
+  }
+  const now = Date.now();
+  for (const [uid, lastSeen] of restActiveAt.entries()) {
+    if (now - lastSeen < REST_PRESENCE_TTL_MS) {
+      online.add(uid);
+    } else {
+      restActiveAt.delete(uid);
+    }
   }
   return Array.from(online);
 }
@@ -235,6 +267,7 @@ module.exports = {
   unregisterUserSocket,
   trackUserConnected,
   trackUserDisconnected,
+  touchRestPresence,
   getOnlineUserIds,
   getOnlineUsersDetailed,
   isUserOnline,

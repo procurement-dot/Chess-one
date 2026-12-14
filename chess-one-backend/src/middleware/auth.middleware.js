@@ -1,5 +1,6 @@
 const prisma = require("../config/database");
 const { verifyToken, generateToken } = require("../utils/jwt");
+const { touchRestPresence } = require("../config/socket");
 
 function resolveOfflineDevUser(decoded, userStore) {
   if (process.env.NODE_ENV === "production") return null;
@@ -132,6 +133,7 @@ async function requireAuth(req, res, next) {
     }
 
     userStore.upsertUser(user);
+    touchRestPresence(user.id);
 
     // Attach verified user to request with integer id
     req.user = {
@@ -203,6 +205,7 @@ async function optionalAuth(req, res, next) {
     }
 
     userStore.upsertUser(user);
+    touchRestPresence(user.id);
 
     req.user = {
       ...user,

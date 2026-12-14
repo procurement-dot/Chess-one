@@ -90,7 +90,7 @@ export function GlobalInvitationWatcher() {
     };
 
     checkPendingInvitations();
-    const interval = setInterval(checkPendingInvitations, 10000);
+    const interval = setInterval(checkPendingInvitations, 4000);
 
     return () => {
       unsubInv();

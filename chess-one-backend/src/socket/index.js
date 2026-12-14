@@ -43,8 +43,17 @@ function initializeSocket(httpServer) {
       methods: ["GET", "POST"],
       credentials: true,
     },
+    transports: ["polling"],
+    allowUpgrades: false,
+    httpCompression: false,
+    perMessageDeflate: false,
     pingInterval: 25000,
     pingTimeout: 20000,
+  });
+
+  // Prevent reverse proxies (e.g. cPanel nginx) from buffering Socket.IO polling responses
+  io.engine.on("headers", (headers) => {
+    headers["X-Accel-Buffering"] = "no";
   });
 
   // Store global IO reference for services
