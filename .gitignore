@@ -1,7 +1,9 @@
 .env
 .env.*
 !.env.example
-node_modules/
+/node_modules/
+/chess-one-backend/node_modules/
+/chess-one-mobile/node_modules/
 dist/
 build/
 .expo/

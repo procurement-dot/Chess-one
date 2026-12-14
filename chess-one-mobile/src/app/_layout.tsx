@@ -97,6 +97,8 @@ export default function RootLayout() {
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <AnimatedSplashOverlay />
         <ProfileSynchronizer />
+        <RootPresenceWatcher />
+        <GlobalInvitationWatcher />
         <Stack screenOptions={{ headerShown: false }} />
       </ThemeProvider>
     </GestureHandlerRootView>
