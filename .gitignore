@@ -4,6 +4,9 @@
 /node_modules/
 /chess-one-backend/node_modules/
 /chess-one-mobile/node_modules/
-dist/
-build/
+/dist/
+/chess-one-mobile/dist/
+/build/
+/chess-one-backend/build/
+/chess-one-mobile/build/
 .expo/

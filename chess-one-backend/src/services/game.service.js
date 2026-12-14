@@ -49,11 +49,9 @@ class GameService {
     const numId = isNum ? parseInt(identifier, 10) : null;
     const strCode = identifier ? identifier.toString().toUpperCase() : null;
 
-    if (numId && inMemoryGames.has(numId)) {
+    // Only shortcut to in-memory for synthetic offline IDs (>= 7000); always read authoritative DB state for persisted games
+    if (numId && numId >= 7000 && inMemoryGames.has(numId)) {
       return inMemoryGames.get(numId);
-    }
-    if (strCode && inMemoryGames.has(strCode)) {
-      return inMemoryGames.get(strCode);
     }
 
     const where = isNum
@@ -85,7 +83,7 @@ class GameService {
             ...include,
           },
         }),
-        2000
+        5000
       );
     } catch (err) {
       if (numId && inMemoryGames.has(numId)) return inMemoryGames.get(numId);

@@ -8,6 +8,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { useProfile } from '../hooks/useProfile';
 import { authStore, useAuthStore } from '../store/authStore';
 import { gameSocket } from '../socket/game.socket';
+import { gameService } from '../services/game.service';
 import { GlobalInvitationWatcher } from '../components/game/GlobalInvitationWatcher';
 
 SplashScreen.preventAutoHideAsync();
@@ -21,10 +22,17 @@ function RootPresenceWatcher() {
   const router = useRouter();
   const { chessOneToken, isAuthenticated } = useAuthStore();
 
-  // Keep socket auth in sync with app auth state
+  // Keep socket auth in sync with app auth state + REST presence heartbeat across all screens
   useEffect(() => {
     if (isAuthenticated && chessOneToken) {
       gameSocket.updateAuth(chessOneToken);
+      gameService.getPresence().catch(() => {});
+      const presenceTimer = setInterval(() => {
+        if (authStore.getState().isAuthenticated) {
+          gameService.getPresence().catch(() => {});
+        }
+      }, 20000);
+      return () => clearInterval(presenceTimer);
     } else {
       gameSocket.disconnect();
     }

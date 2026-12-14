@@ -388,6 +388,12 @@ class InvitationService {
       ]);
       updatedInvitation = ui;
       updatedGame = ug;
+      const gameService = require("./game.service");
+      if (gameService.inMemoryGames && updatedGame) {
+        gameService.inMemoryGames.set(updatedGame.id, updatedGame);
+        gameService.inMemoryGames.set(String(updatedGame.id), updatedGame);
+        if (updatedGame.gameCode) gameService.inMemoryGames.set(updatedGame.gameCode, updatedGame);
+      }
     } catch (err) {
       invitation.status = "ACCEPTED";
       invitation.respondedAt = now;
