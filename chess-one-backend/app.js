@@ -1,4 +1,5 @@
 // Entry point for cPanel Application Manager (Phusion Passenger)
+require("dns").setDefaultResultOrder("ipv4first");
 const { server } = require("./src/server");
 const config = require("./src/config/env");
 

@@ -1,9 +1,104 @@
+const dns = require("dns");
+const https = require("https");
 const { OAuth2Client } = require("google-auth-library");
 const config = require("../config/env");
 const { AppError } = require("../middleware/error.middleware");
 
 // Initialize Google OAuth2 client with configured client ID
 const oauth2Client = new OAuth2Client(config.GOOGLE_CLIENT_ID);
+
+let cachedPemCerts = null;
+let cachedPemExpiresAt = 0;
+
+function resolveGoogleApisIpv4() {
+  return new Promise((resolve, reject) => {
+    const resolver = new dns.Resolver();
+    resolver.setServers(["8.8.8.8", "1.1.1.1"]);
+    const timer = setTimeout(() => reject(new Error("UDP DNS timeout")), 3000);
+    resolver.resolve4("www.googleapis.com", (err, addresses) => {
+      clearTimeout(timer);
+      if (!err && Array.isArray(addresses) && addresses.length > 0) {
+        return resolve(addresses[0]);
+      }
+      // Fallback to Google DNS-over-HTTPS using literal IP 8.8.8.8 (works even if OS DNS and UDP 53 fail)
+      const req = https.get(
+        "https://8.8.8.8/resolve?name=www.googleapis.com&type=A",
+        { timeout: 4000 },
+        (res) => {
+          let body = "";
+          res.on("data", (chunk) => {
+            body += chunk;
+          });
+          res.on("end", () => {
+            try {
+              const parsed = JSON.parse(body);
+              const answer = (parsed.Answer || []).find((a) => a.type === 1 && a.data);
+              if (answer?.data) return resolve(answer.data);
+            } catch {}
+            reject(err || new Error("Failed to resolve www.googleapis.com"));
+          });
+        }
+      );
+      req.on("error", (dohErr) => reject(dohErr));
+      req.on("timeout", () => {
+        req.destroy();
+        reject(new Error("DoH DNS timeout"));
+      });
+    });
+  });
+}
+
+async function fetchGooglePemCerts(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedPemCerts && now < cachedPemExpiresAt) {
+    return cachedPemCerts;
+  }
+
+  const ip = await resolveGoogleApisIpv4();
+  const { certs, maxAgeMs } = await new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: ip,
+        port: 443,
+        path: "/oauth2/v1/certs",
+        method: "GET",
+        servername: "www.googleapis.com",
+        headers: { Host: "www.googleapis.com" },
+        timeout: 5000,
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          if (res.statusCode !== 200) {
+            return reject(new Error(`Google certs HTTP ${res.statusCode}`));
+          }
+          try {
+            const parsed = JSON.parse(body);
+            const cc = res.headers["cache-control"] || "";
+            const match = /max-age=(\d+)/.exec(cc);
+            const ttl = match ? Number(match[1]) * 1000 : 3600 * 1000;
+            resolve({ certs: parsed, maxAgeMs: Math.max(ttl, 10 * 60 * 1000) });
+          } catch (parseErr) {
+            reject(parseErr);
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    req.on("timeout", () => {
+      req.destroy();
+      reject(new Error("Google certs HTTPS timeout"));
+    });
+    req.end();
+  });
+
+  cachedPemCerts = certs;
+  cachedPemExpiresAt = Date.now() + maxAgeMs;
+  return certs;
+}
 
 /**
  * Cryptographically verify Google ID token and return normalized Google user
@@ -23,10 +118,29 @@ async function verifyGoogleIdToken(idToken) {
       "820629354206-9mugo6ruflcmtqtuacc7a81ouiuorv45.apps.googleusercontent.com",
     ].filter(Boolean);
 
-    const ticket = await oauth2Client.verifyIdToken({
-      idToken,
-      audience: audiences.length > 0 ? audiences : undefined,
-    });
+    const issuers = ["accounts.google.com", "https://accounts.google.com"];
+    let ticket;
+    try {
+      const certs = await fetchGooglePemCerts(false);
+      ticket = await oauth2Client.verifySignedJwtWithCertsAsync(
+        idToken,
+        certs,
+        audiences.length > 0 ? audiences : undefined,
+        issuers
+      );
+    } catch (firstErr) {
+      if (firstErr?.message?.includes("No pem found")) {
+        const freshCerts = await fetchGooglePemCerts(true);
+        ticket = await oauth2Client.verifySignedJwtWithCertsAsync(
+          idToken,
+          freshCerts,
+          audiences.length > 0 ? audiences : undefined,
+          issuers
+        );
+      } else {
+        throw firstErr;
+      }
+    }
 
     const payload = ticket.getPayload();
     if (!payload) {

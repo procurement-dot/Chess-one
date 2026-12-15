@@ -204,7 +204,7 @@ export async function exchangeGoogleTokenWithBackend(
   profile?: { name?: string; avatarUrl?: string | null }
 ): Promise<BackendAuthResult | null> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const timeoutId = setTimeout(() => controller.abort(), 35000);
 
   try {
     const response = await fetch(`${getApiBaseUrl()}/api/auth/google`, {
@@ -253,7 +253,7 @@ async function postAuthCredentials(
   payload: Record<string, string>
 ): Promise<BackendAuthResult> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const timeoutId = setTimeout(() => controller.abort(), 35000);
 
   try {
     const response = await fetch(`${getApiBaseUrl()}${path}`, {
