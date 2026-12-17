@@ -150,7 +150,7 @@ export function useGame(gameId: number | string) {
             sessionDiff || currentStore.currentGame?.aiDifficulty || 'MEDIUM';
           const compRating =
             compDifficulty === 'EASY'
-              ? 800
+              ? 500
               : compDifficulty === 'MEDIUM'
               ? 1400
               : 2000;

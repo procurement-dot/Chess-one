@@ -264,7 +264,7 @@ export function evaluateBoard(chess: Chess): number {
 class LocalAIService {
   /**
    * Fast, responsive, and genuinely rated chess engine:
-   * - EASY:   ~800 Elo
+   * - EASY:   ~500 Elo (beginner-friendly)
    * - MEDIUM: ~1400 Elo
    * - HARD:   ~1900-2000 Elo
    */
@@ -437,14 +437,21 @@ class LocalAIService {
     }
 
     // 4. Rating tuning
-    // EASY (~800): Plays sensible beginner moves, occasionally picks 2nd/3rd best
+    // EASY (~500): Beginner-friendly selection with realistic inaccuracies and occasional oversights
     if (difficulty === 'EASY' && scoredMoves.length > 1) {
       scoredMoves.sort((a, b) => (isWhite ? b.score - a.score : a.score - b.score));
-      const safe = scoredMoves.slice(0, Math.min(3, scoredMoves.length));
-      if (Math.random() < 0.35 && safe[1]) {
-        bestMove = safe[1].move;
+      const roll = Math.random();
+      if (roll < 0.2) {
+        bestMove = scoredMoves[0].move;
+      } else if (roll < 0.65) {
+        const midEnd = Math.min(5, scoredMoves.length);
+        const idx = 1 + Math.floor(Math.random() * Math.max(1, midEnd - 1));
+        bestMove = (scoredMoves[idx] || scoredMoves[0]).move;
       } else {
-        bestMove = safe[0].move;
+        const lowStart = Math.min(2, scoredMoves.length - 1);
+        const lowEnd = Math.min(12, scoredMoves.length);
+        const idx = lowStart + Math.floor(Math.random() * Math.max(1, lowEnd - lowStart));
+        bestMove = (scoredMoves[idx] || scoredMoves[scoredMoves.length - 1]).move;
       }
     } else if (difficulty === 'MEDIUM' && scoredMoves.length > 1) {
       scoredMoves.sort((a, b) => (isWhite ? b.score - a.score : a.score - b.score));

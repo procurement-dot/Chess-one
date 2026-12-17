@@ -5,23 +5,25 @@ const { Chess } = require("chess.js");
 
 /**
  * Difficulty tuning configuration for Stockfish 19
- * EASY:   ~800 Elo (Skill Level 1, depth 5, movetime 150ms)
- * MEDIUM: ~1400 Elo (UCI_LimitStrength = true, UCI_Elo = 1400, Skill Level 8, movetime 400ms)
- * HARD:   ~2000+ Elo (UCI_LimitStrength = true, UCI_Elo = 2100, Skill Level 20, movetime 900ms)
+ * EASY:   ~500 Elo (Skill Level 0, depth 1, MultiPV 6 beginner selection, no UCI_Elo floor)
+ * MEDIUM: ~1400 Elo (UCI_LimitStrength = true, UCI_Elo = 1550, Skill Level 10, movetime 400ms)
+ * HARD:   ~2000+ Elo (UCI_LimitStrength = true, UCI_Elo = 2200, Skill Level 20, movetime 900ms)
  */
 const DIFFICULTY_CONFIG = {
   EASY: {
     skillLevel: 0,
-    limitStrength: true,
-    targetElo: 1320,
-    depth: 3,
-    movetime: 120,
+    limitStrength: false,
+    targetElo: 500,
+    multiPv: 6,
+    depth: 1,
+    movetime: 40,
     minNaturalDelayMs: 250,
   },
   MEDIUM: {
     skillLevel: 10,
     limitStrength: true,
     targetElo: 1550,
+    multiPv: 1,
     depth: 7,
     movetime: 400,
     minNaturalDelayMs: 450,
@@ -30,11 +32,38 @@ const DIFFICULTY_CONFIG = {
     skillLevel: 20,
     limitStrength: true,
     targetElo: 2200,
+    multiPv: 1,
     depth: null,
     movetime: 900,
     minNaturalDelayMs: 900,
   },
 };
+
+/**
+ * Pick a beginner-friendly move from MultiPV candidates for EASY mode.
+ * Frequently selects rank 2-6 inaccuracies instead of the top engine move.
+ */
+function pickEasyUciMove(multiPvMap, fallbackBestMove) {
+  const ranked = Array.from(multiPvMap.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([, uci]) => uci)
+    .filter(Boolean);
+
+  if (ranked.length <= 1) return fallbackBestMove;
+
+  const roll = Math.random();
+  if (roll < 0.2) {
+    return ranked[0];
+  }
+  if (roll < 0.65) {
+    const midEnd = Math.min(4, ranked.length);
+    const idx = 1 + Math.floor(Math.random() * Math.max(1, midEnd - 1));
+    return ranked[idx] || ranked[0];
+  }
+  const lowStart = Math.min(2, ranked.length - 1);
+  const idx = lowStart + Math.floor(Math.random() * (ranked.length - lowStart));
+  return ranked[idx] || fallbackBestMove;
+}
 
 /**
  * Single Stockfish WASM process wrapper
@@ -123,6 +152,19 @@ class StockfishEngine {
       return;
     }
 
+    if (
+      this.currentJob.multiPv > 1 &&
+      line.startsWith("info ") &&
+      line.includes(" multipv ") &&
+      line.includes(" pv ")
+    ) {
+      const mpvMatch = line.match(/\bmultipv\s+(\d+)\b/);
+      const pvMatch = line.match(/\bpv\s+(\S+)/);
+      if (mpvMatch && pvMatch) {
+        this.currentJob.multiPvMap.set(parseInt(mpvMatch[1], 10), pvMatch[1]);
+      }
+    }
+
     if (line.startsWith("bestmove")) {
       const parts = line.split(/\s+/);
       const moveStr = parts[1];
@@ -132,7 +174,11 @@ class StockfishEngine {
 
       if (job) {
         if (job.timeoutId) clearTimeout(job.timeoutId);
-        job.resolve(moveStr);
+        const chosen =
+          job.multiPv > 1 && job.multiPvMap.size > 1
+            ? pickEasyUciMove(job.multiPvMap, moveStr)
+            : moveStr;
+        job.resolve(chosen);
       }
     }
   }
@@ -191,6 +237,44 @@ class StockfishEngine {
     }
 
     const startTime = Date.now();
+
+    if (normDiff === "EASY") {
+      try {
+        const chess = new Chess(fen);
+        const legalMoves = chess.moves({ verbose: true });
+        if (legalMoves.length === 0) return null;
+
+        let chosenEarly = null;
+        for (const m of legalMoves) {
+          chess.move(m);
+          const isMate = chess.isCheckmate();
+          chess.undo();
+          if (isMate) {
+            chosenEarly = m;
+            break;
+          }
+        }
+
+        if (!chosenEarly && legalMoves.length > 4 && Math.random() < 0.2) {
+          chosenEarly = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+        }
+
+        if (chosenEarly) {
+          const elapsed = Date.now() - startTime;
+          const delay = Math.max(0, Math.min(1800 - elapsed, minNaturalDelay - elapsed));
+          if (delay > 0) {
+            await new Promise((r) => setTimeout(r, delay));
+          }
+          return {
+            from: chosenEarly.from,
+            to: chosenEarly.to,
+            promotion: chosenEarly.promotion,
+            san: chosenEarly.san,
+          };
+        }
+      } catch {}
+    }
+
     this.isBusy = true;
 
     return new Promise((resolve) => {
@@ -204,10 +288,13 @@ class StockfishEngine {
 
       this.currentJob = {
         timeoutId,
+        multiPv: config.multiPv || 1,
+        multiPvMap: new Map(),
         waitingForReadyOk: true,
         onReadyOk: () => {
           // Set options
           this.sendCommand("ucinewgame");
+          this.sendCommand(`setoption name MultiPV value ${config.multiPv || 1}`);
           this.sendCommand(`setoption name Skill Level value ${config.skillLevel}`);
           if (config.limitStrength) {
             const clampedElo = Math.max(this.uciEloMin, Math.min(this.uciEloMax, config.targetElo));
@@ -222,7 +309,7 @@ class StockfishEngine {
           this.sendCommand(`position fen ${fen}`);
 
           if (config.depth) {
-            const maxDepth = isBulletOrLowTime ? Math.max(2, config.depth - 1) : config.depth;
+            const maxDepth = isBulletOrLowTime ? Math.max(1, config.depth - 1) : config.depth;
             this.sendCommand(`go depth ${maxDepth} movetime ${effectiveMovetime}`);
           } else {
             this.sendCommand(`go movetime ${effectiveMovetime}`);

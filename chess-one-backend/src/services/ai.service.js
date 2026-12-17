@@ -195,7 +195,7 @@ function evaluateBoard(chess) {
 class AIService {
   /**
    * Calculate best move using backend Stockfish engine with difficulty settings:
-   * - EASY:   ~800 Elo
+   * - EASY:   ~500 Elo (beginner-friendly)
    * - MEDIUM: ~1400 Elo
    * - HARD:   ~2000+ Elo
    */
@@ -236,9 +236,12 @@ class AIService {
         chess.undo();
       }
 
-      // Safe capture or first move
-      const capture = legalMoves.find((m) => m.captured);
-      const chosen = capture || legalMoves[0];
+      // Safe capture or first move (random legal move for EASY beginners)
+      const normDiff = String(difficulty || "MEDIUM").toUpperCase();
+      const chosen =
+        normDiff === "EASY"
+          ? legalMoves[Math.floor(Math.random() * legalMoves.length)]
+          : legalMoves.find((m) => m.captured) || legalMoves[0];
       return {
         from: chosen.from,
         to: chosen.to,

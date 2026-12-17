@@ -264,7 +264,7 @@ export default function CreateMatchScreen() {
       const currentUserId = currentUser?.id ? Number(currentUser.id) : 1;
 
       const compRating =
-        aiDifficulty === 'EASY' ? 800 : aiDifficulty === 'MEDIUM' ? 1400 : 2000;
+        aiDifficulty === 'EASY' ? 500 : aiDifficulty === 'MEDIUM' ? 1400 : 2000;
       const compPlayer = {
         id: -1,
         name: `Computer (${aiDifficulty === 'EASY' ? 'Easy' : aiDifficulty === 'MEDIUM' ? 'Medium' : 'Hard'})`,
@@ -411,7 +411,7 @@ export default function CreateMatchScreen() {
                       {diff === 'EASY' ? 'Easy' : diff === 'MEDIUM' ? 'Medium' : 'Hard'}
                     </Text>
                     <Text style={styles.diffRating}>
-                      {diff === 'EASY' ? '~800' : diff === 'MEDIUM' ? '~1400' : '~2000'}
+                      {diff === 'EASY' ? '~500' : diff === 'MEDIUM' ? '~1400' : '~2000'}
                     </Text>
                   </TouchableOpacity>
                 );
